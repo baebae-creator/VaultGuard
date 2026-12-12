@@ -59,7 +59,20 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
             <Text style={[T.display, { marginTop: 6 }]}>승인과 송금 주소</Text>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 6 }}>
-            <Pill label={pro ? 'Pro · 무제한' : `무 료 ${scansLeft('wallet')}회 남음`} tone={pro ? 'green' : 'outline'} />
+            <Pill
+              label={
+                mode === 'watch'
+                  ? pro
+                    ? 'Pro · 감시'
+                    : 'Pro 전용'
+                  : mode === 'compare'
+                    ? '무료 · 무제한'
+                    : pro
+                      ? 'Pro · 무제한'
+                      : `무료 ${scansLeft('wallet')}회 남음`
+              }
+              tone={pro ? 'green' : 'outline'}
+            />
             <Pill label="읽기 전용" tone="neutral" icon="lock" size="xs" />
           </View>
         </View>
