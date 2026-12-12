@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>볼트가드(VaultGuard) 개인정보처리방침</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;background:#F6F7F9;color:#14171C;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;line-height:1.7}
+  main{max-width:760px;margin:0 auto;padding:32px 20px 72px}
+  header{border-bottom:1px solid #E1E4EA;padding-bottom:18px;margin-bottom:26px}
+  h1{font-size:24px;margin:0 0 8px;letter-spacing:-.02em}
+  .sub{color:#5B6472;font-size:14px;margin:0}
+  h2{font-size:17px;margin:32px 0 10px;letter-spacing:-.01em}
+  p,li{font-size:15px}
+  ul{padding-left:20px;margin:8px 0}
+  li{margin:6px 0}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
+  th,td{border:1px solid #E1E4EA;padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#EEF0F4;font-weight:600}
+  .callout{background:#EEF6F1;border:1px solid #CFE6D9;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:14px}
+  footer{margin-top:44px;padding-top:18px;border-top:1px solid #E1E4EA;color:#5B6472;font-size:13px}
+  a{color:#0B6E4F}
+  @media (prefers-color-scheme:dark){
+    body{background:#0B0D12;color:#E8EBF0}
+    header,footer{border-color:#252A33}
+    .sub,footer{color:#98A1B0}
+    th{background:#171B22}
+    th,td{border-color:#252A33}
+    .callout{background:#122019;border-color:#1F3A2C}
+    a{color:#4ADE9B}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>볼트가드(VaultGuard) 개인정보처리방침</h1>
+    <p class="sub">시행일: 2026년 12월 12일 · 최종 개정일: 2026년 12월 12일</p>
+  </header>
+
+  <p>볼트가드(이하 “앱”)는 폰과 지갑을 한 번에 점검하는 보안 앱입니다. 켜져 있는 접근성 서비스와 원격제어 앱, 지갑의 토큰 승인, 피싱 링크, 이메일 인증 설정을 공개 데이터로 확인해 위험을 알려 줍니다. 개발자 BaeBae(이하 “개발자”)는 이용자의 개인정보를 소중히 여기며, 「개인정보 보호법」 등 관련 법령을 준수하기 위해 다음과 같이 개인정보처리방침을 공개합니다.</p>
+
+  <div class="callout">
+    <strong>한 줄 요약</strong><br>
+    볼트가드는 <strong>개인키·시드구문을 절대 받지 않습니다.</strong> 회원가입·로그인이 없고, 지갑 주소·점검 기록·설정은 <strong>이용자 기기 안에만</strong> 저장됩니다. 실시간 감시(Pro)를 켠 경우에만 <strong>알림 전송용 기기 토큰과 감시할 공개 지갑 주소</strong>가 서버에 저장되며, 그 밖의 개인 식별 정보는 수집하지 않습니다.
+  </div>
+
+  <h2>1. 수집하는 개인정보 항목</h2>
+  <table>
+    <thead>
+      <tr><th>구분</th><th>항목</th><th>수집 시점</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>기기 내 저장(서버 전송 없음)</td>
+        <td>조회한 공개 지갑 주소, 승인 스캔·링크 검사·이메일 점검 기록, 저장한 지갑 목록과 별칭, 무료 사용 한도, 2FA 체크리스트, 알림 켜기/끄기 설정</td>
+        <td>앱을 사용하는 동안 기기 저장소에 저장</td>
+      </tr>
+      <tr>
+        <td>실시간 감시(Pro)를 켠 경우</td>
+        <td>알림 전송용 기기 토큰(FCM/Expo 등록 토큰), 플랫폼(Android), 감시할 공개 지갑 주소와 체인, 감시 주기, 승인 스냅샷, 알림 발송 이력(중복 발송 방지용)</td>
+        <td>이용자가 설정에서 실시간 감시를 켤 때</td>
+      </tr>
+      <tr>
+        <td>기기 점검(읽기 전용)</td>
+        <td>켜져 있는 접근성 서비스의 이름·패키지, 설치된 원격제어 앱 여부, 화면 덮기·출처 미상 앱 설치 허용 여부, 개발자 옵션·USB 디버깅·화면 잠금 설정 여부</td>
+        <td>이용자가 ‘기기 점검’을 실행할 때 — 기기 밖으로 전송되지 않고 화면 표시에만 사용</td>
+      </tr>
+      <tr>
+        <td>서비스 이용 과정에서 자동 생성</td>
+        <td>앱 오류·접속 기록 등 서비스 운영에 필요한 최소한의 기술 정보(호스팅 사업자의 표준 서버 로그)</td>
+        <td>앱 실행 및 서버 요청 시</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>볼트가드는 <strong>개인키, 시드구문, 지갑 비밀번호</strong>를 요청하지도, 입력받지도, 저장하지도 않습니다. 이름, 휴대전화번호, 이메일 주소, 주민등록번호, 위치 정보, 연락처, 사진·파일, 결제 정보도 <strong>수집하지 않습니다.</strong>
+  이메일 점검에 입력한 이메일 주소는 인증 설정(MX·SPF·DMARC)과 유출 이력 확인을 위해 조회에만 쓰이고 기기에 저장되지 않으며, 유출 이력 조회는 서버를 거쳐 처리됩니다.</p>
+
+  <h2>2. 개인정보의 이용 목적</h2>
+  <ul>
+    <li>기기·지갑 승인·피싱 위험을 점수와 목록으로 보여 주는 보안 진단</li>
+    <li>이용자가 켠 실시간 감시(새 승인·무제한 승인·악성 승인) 알림 발송</li>
+    <li>무료 이용 한도(지갑 1개, 승인 스캔 1일 2회, 링크 3회, 이메일 1회) 적용</li>
+    <li>앱 오류 확인과 서비스 안정성 개선</li>
+  </ul>
+  <p>수집한 정보를 광고·마케팅·프로파일링에 이용하지 않으며, 광고 SDK와 이용자 추적 도구를 넣지 않습니다.</p>
+
+  <h2>3. 조회하는 외부 공개 데이터</h2>
+  <p>아래 조회는 이용자가 입력한 공개 지갑 주소·도메인·이메일 주소를 해당 서비스에 보내 응답을 받는 방식이며, 개인키나 지갑 서명은 어디에도 전송되지 않습니다.</p>
+  <ul>
+    <li><strong>GoPlus Security</strong>(api.gopluslabs.io) — 토큰 승인·주소 평판·토큰 위험 조회</li>
+    <li><strong>RDAP</strong>(rdap.org) — 도메인 등록일·등록기관 조회</li>
+    <li><strong>Cloudflare DNS-over-HTTPS</strong>(cloudflare-dns.com) — MX·SPF·DMARC 레코드 조회</li>
+    <li><strong>Have I Been Pwned</strong> — 이메일 유출 이력 조회(개발자 서버를 거쳐 처리, 조회 외 저장 없음)</li>
+    <li><strong>Revoke.cash</strong> — 권한 회수는 앱이 서명하지 않고 공식 사이트 링크로만 안내합니다.</li>
+  </ul>
+
+  <h2>4. 개인정보의 보유 및 이용 기간</h2>
+  <ul>
+    <li>기기 안에 저장된 정보: 이용자가 앱을 삭제하거나 설정에서 기록을 지우면 함께 삭제됩니다.</li>
+    <li>실시간 감시 정보(기기 토큰·감시 지갑·스냅샷·알림 이력): 감시를 끄면 삭제되며, 마지막 접속 후 <strong>90일</strong>이 지나면 자동으로 삭제됩니다.</li>
+    <li>법령에서 보존을 요구하는 경우를 제외하고, 위 목적 외로 보관하지 않습니다.</li>
+  </ul>
+
+  <h2>5. 개인정보의 제3자 제공 및 처리위탁</h2>
+  <p>개인정보를 제3자에게 판매하거나 제공하지 않습니다. 서비스 운영을 위해 아래 사업자의 인프라를 이용하며, 해당 인프라에는 위 1항의 최소 정보만 저장됩니다.</p>
+  <table>
+    <thead>
+      <tr><th>수탁 사업자</th><th>위탁 업무</th><th>보관 위치</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Supabase</td><td>실시간 감시 정보·알림 이력 저장 및 조회 함수 운영</td><td>해외 데이터센터</td></tr>
+      <tr><td>Google Firebase / Expo Push</td><td>푸시 알림 전송</td><td>해외 데이터센터</td></tr>
+      <tr><td>GitHub</td><td>앱 빌드·배포 자동화</td><td>해외 데이터센터</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. 이용자의 권리</h2>
+  <ul>
+    <li>설정에서 저장한 지갑·기록·알림 설정을 언제든 지울 수 있습니다.</li>
+    <li>실시간 감시를 끄면 서버에 저장된 감시 정보가 삭제됩니다.</li>
+    <li>앱을 삭제하면 기기에 저장된 정보가 모두 삭제됩니다.</li>
+    <li>아래 연락처로 삭제·열람을 요청할 수 있으며, 본인 확인 후 지체 없이 처리합니다.</li>
+  </ul>
+
+  <h2>7. 아동의 개인정보</h2>
+  <p>볼트가드는 만 18세 이상 이용자를 대상으로 하며, 만 14세 미만 아동의 개인정보를 수집하지 않습니다.</p>
+
+  <h2>8. 안전성 확보 조치</h2>
+  <ul>
+    <li>개인키·시드구문을 받지 않고, 트랜잭션 서명 기능을 두지 않습니다(읽기 전용 진단).</li>
+    <li>앱은 접근성 서비스·화면 덮기 권한을 선언하지 않으며, 설치된 앱 전체 목록을 훑지 않습니다.</li>
+    <li>서버 통신은 모두 HTTPS로 암호화합니다.</li>
+    <li>서버 접근은 최소 권한 함수로 제한하고, 관리 키는 앱에 넣지 않습니다.</li>
+  </ul>
+
+  <h2>9. 고지 사항</h2>
+  <p>볼트가드는 보안 정보를 제공하는 도구이며 자산 손실을 보상하지 않습니다. 표시되는 위험은 공개 데이터에 기반한 추정치이므로, 최종 확인과 자산 이동은 지갑·거래소 공식 앱에서 직접 해 주세요. 어떤 경우에도 개인키·시드구문을 입력하지 마세요.</p>
+
+  <h2>10. 개인정보처리방침의 변경</h2>
+  <p>이 방침이 바뀌면 앱 업데이트와 이 페이지를 통해 알립니다. 중요한 변경은 시행 7일 전에 안내합니다.</p>
+
+  <h2>11. 개인정보 보호 책임자 및 문의</h2>
+  <ul>
+    <li>개발자: BaeBae</li>
+    <li>이메일: <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a></li>
+  </ul>
+
+  <footer>
+    볼트가드(VaultGuard) · 개발자 BaeBae · 문의 qkdehdeld@gmail.com<br>
+    이 페이지는 앱의 개인정보처리방침 원문이며, Play 스토어 등록정보에도 같은 주소가 연결됩니다.
+  </footer>
+</main>
+</body>
+</html>
