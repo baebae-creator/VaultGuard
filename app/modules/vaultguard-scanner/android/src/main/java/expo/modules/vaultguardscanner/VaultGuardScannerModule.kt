@@ -141,14 +141,14 @@ class VaultGuardScannerModule : Module() {
     }
 
     AsyncFunction("openAccessibilitySettings") {
-      val ctx = context ?: return@AsyncFunction
+      val ctx = context ?: return@AsyncFunction null
       ctx.startActivity(
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       )
     }
 
     AsyncFunction("openOverlaySettings") {
-      val ctx = context ?: return@AsyncFunction
+      val ctx = context ?: return@AsyncFunction null
       val intent = Intent(
         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
         Uri.parse("package:${ctx.packageName}")
@@ -157,14 +157,14 @@ class VaultGuardScannerModule : Module() {
     }
 
     AsyncFunction("openDeveloperSettings") {
-      val ctx = context ?: return@AsyncFunction
+      val ctx = context ?: return@AsyncFunction null
       ctx.startActivity(
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       )
     }
 
     AsyncFunction("openAppDetails") { packageName: String ->
-      val ctx = context ?: return@AsyncFunction
+      val ctx = context ?: return@AsyncFunction null
       val intent = Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", packageName, null)
