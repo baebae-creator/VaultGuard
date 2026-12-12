@@ -9,11 +9,6 @@
     "scheme": "vaultguard",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0D12",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B0D12"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.baebae.vaultguard"
@@ -40,6 +35,15 @@
     },
     "plugins": [
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#0B0D12"
+        }
+      ],
+      [
         "expo-navigation-bar",
         {
           "style": "light",
@@ -51,7 +55,8 @@
         {
           "color": "#10B981"
         }
-      ]
+      ],
+      "expo-splash-screen"
     ]
   }
 }
