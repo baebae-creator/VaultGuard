@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeInsets } from '../lib/insets';
 import { C, S, T } from '../theme';
 import { Icon } from './Icon';
 import { Btn } from './UI';
@@ -51,7 +51,11 @@ export function SosModal({
   onClose: () => void;
   device: DeviceReport | null;
 }) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeInsets();
+  // 시트 내용이 화면보다 길면 marginTop 을 무시하고 위로 넘쳐 상태바를 덮었다.
+  // '상단 여백 + 시트 높이 = 화면 높이'로 묶어 두면 어떤 기기에서도 위가 잘리지 않는다.
+  const { height: winH } = useWindowDimensions();
+  const sheetMax = Math.max(220, winH - insets.top - 8);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const toggle = (k: string) => setDone((d) => ({ ...d, [k]: !d[k] }));
 
@@ -114,7 +118,7 @@ export function SosModal({
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable style={{ flex: 1 }} onPress={onClose} focusable={false} accessibilityLabel="닫기" />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.sheet, { marginTop: insets.top + 8, maxHeight: sheetMax, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={styles.grabber} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: S.screenX }}>
             <View style={styles.sosBadge}>
@@ -135,7 +139,7 @@ export function SosModal({
             </Text>
           ) : null}
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: S.screenX, paddingTop: 12, paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: S.screenX, paddingTop: 12, paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
             {steps.map((s, i) => (
               <View key={s.key} style={styles.step}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
@@ -222,7 +226,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 22,
     borderWidth: 1,
     borderColor: C.border,
-    maxHeight: '92%',
+    maxHeight: '100%',
     paddingTop: 8,
   },
   grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: C.surfaceHi, alignSelf: 'center', marginBottom: 12 },

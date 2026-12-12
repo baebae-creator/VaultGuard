@@ -111,6 +111,8 @@ npx expo export --platform android --output-dir dist-android   # 안드로이드
 ```bash
 python3 scripts/shoot.py              # app/dist 를 8095 포트로 띄우고 shots/*.png 저장
 python3 scripts/shoot_brand.py        # 브랜드(심볼·워드마크·서체) 적용 화면 확인 → shots/01*_v2.png
+python3 scripts/shoot_safe.py         # 360x740·390x844·412x915 에서 상·하단 인셋을 흉내 내고 촬영 → shots/safe/
+python3 scripts/check_layout.py       # 같은 조건에서 상단 인셋·스크롤 영역·가로 넘침을 숫자로 확인
 python3 scripts/check_apis.py         # GoPlus·RDAP·DoH 실응답 스모크 테스트
 ```
 
@@ -124,11 +126,28 @@ python3 scripts/check_apis.py         # GoPlus·RDAP·DoH 실응답 스모크 �
   화면에서는 `app/src/components/Brand.tsx`의 `VaultGuardMark`·`Wordmark`·`BrandLockup`이 같은 경로로 그립니다(둘 다 고칠 것).
 - 서체: 테크 산세리프 **Oxanium**(Google Fonts, OFL) 800/600 — 워드마크·점수 숫자에만 쓰고 한글 본문은 시스템 산세리프를 유지합니다.
   폰트 파일은 `app/assets/fonts/`에 있고 `App.tsx`의 `useFonts`로 불러옵니다.
-- 앱 아이콘·적응형 아이콘·모노크롬·스플래시·파비콘은 심볼 SVG에서 생성합니다:
+- 앱 아이콘·적응형 아이콘·모노크롬·스플래시·파비콘:
+  - 바탕화면(런처) 아이콘만 **순수 타이포그래피 `VG.`** — `#0B0D12` 판 위 굵은 흰 Oxanium + 오른쪽 아래 에메랄드 점. 구루픽(`G.`)과 같은 규칙입니다.
+  - 앱 안쪽 헤더는 그대로 **자물쇠 프리즘 + `VAULTGUARD`**(`Brand.tsx`)입니다.
 
 ```bash
-python3 scripts/brand_assets.py       # app/assets/{icon,android-icon-*,splash-icon,favicon}.png 재생성(4096px 렌더 후 축소)
+python3 scripts/launcher_assets.py    # app/assets/{icon,android-icon-*,splash-icon,favicon}.png 재생성
+python3 scripts/brand_assets.py       # (예전) 심볼 SVG 기반 아이콘 — 지금은 런처 아이콘에 쓰지 않음
 ```
+
+### 화면 안전여백(SafeArea)
+
+엣지투엣지(Android 15+) + New Architecture 조합에서 `react-native-safe-area-context`가 `insets.top`을
+0으로 보고하는 기기가 있어(갤럭시 S23+ 실측) 헤더가 상태바에 반쯤 잘렸습니다. 지금은 `app/src/lib/insets.ts`가
+세 가지를 합쳐 상·하단 여백을 정합니다.
+
+1. **네이티브 `windowInsets()`** (`modules/vaultguard-scanner`): 액티비티 창의 `rootWindowInsets`를 읽어
+   **앱 내용 뷰 기준**으로 돌려줍니다(엣지투엣지면 상태바 높이, 창이 이미 들어가 있으면 0). 읽기 전용·권한 없음.
+2. 라이브러리 인셋(`useSafeAreaInsets`) — 값이 있으면 1번과 함께 최댓값.
+3. 둘 다 없을 때만 `status_bar_height` 리소스(최소 24dp).
+
+`SafeAreaProvider`는 `App` 최상단에 두고 폰트 로딩과 무관하게 항상 마운트합니다(`initialMetrics`는 쓰지 않습니다).
+바텀시트(SOS·네트워크·Pro)는 `상단 인셋 + 시트 높이 = 화면 높이`로 묶어 작은 화면에서도 위가 화면 밖으로 나가지 않습니다.
 
 ---
 

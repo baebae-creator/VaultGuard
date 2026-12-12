@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeInsets } from '../lib/insets';
 import { C, S } from '../theme';
 import {
   APPROVE_NETS,
@@ -161,10 +161,20 @@ function SheetBody({
   close: () => void;
   groups: { approve: Network[]; address: Network[] };
 }) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeInsets();
+  const { height: winH } = useWindowDimensions();
   const total = groups.approve.length + groups.address.length;
   return (
-    <View style={[styles.sheet, { paddingBottom: 10 + Math.max(insets.bottom, 10) }]}>
+    <View
+      style={[
+        styles.sheet,
+        {
+          marginTop: insets.top + 8,
+          height: Math.min(winH * 0.82, winH - insets.top - 16),
+          paddingBottom: 10 + Math.max(insets.bottom, 10),
+        },
+      ]}
+    >
       <View style={styles.grabber} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: S.screenX }}>
         <Text style={{ fontSize: 16, fontWeight: '700', color: C.text }}>코인·네트워크 선택</Text>
@@ -285,7 +295,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 22,
     borderWidth: 1,
     borderColor: C.border,
-    height: '82%',
+    maxHeight: '100%',
     paddingTop: 8,
   },
   grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: C.surfaceHi, alignSelf: 'center', marginBottom: 12 },

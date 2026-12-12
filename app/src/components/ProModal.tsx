@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeInsets } from '../lib/insets';
 import { C, S, T } from '../theme';
 import { OFFERS, purchasePro, type PlanId } from '../lib/pro';
 import { PLANS, YEARLY_SAVE_PCT, useStore } from '../store';
@@ -37,7 +37,9 @@ const HEADLINE: Record<string, { kicker: string; title: string; body: string }> 
 
 export function ProModal() {
   const { proModal, closePro, setPro } = useStore();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeInsets();
+  const { height: winH } = useWindowDimensions();
+  const sheetMax = Math.max(260, winH - insets.top - 8);
   const [plan, setPlan] = useState<PlanId>('yearly');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -60,49 +62,73 @@ export function ProModal() {
   return (
     <Modal transparent visible={open} animationType="fade" onRequestClose={closePro}>
       <View style={styles.backdrop}>
-        <View style={[styles.sheet, { paddingBottom: 18 + (Platform.OS === 'web' ? 0 : insets.bottom) }]} nativeID="vg-pro-sheet">
+        <View
+          style={[styles.sheet, { marginTop: insets.top + 8, maxHeight: sheetMax, paddingBottom: 12 + insets.bottom }]}
+          nativeID="vg-pro-sheet"
+        >
           <View style={styles.grabber} />
-          <View style={styles.head}>
-            <Pill label={head.kicker} tone="green" />
-            <Text style={[T.h1, { marginTop: 12 }]}>{head.title}</Text>
-            <Text style={[T.bodySm, { marginTop: 8, lineHeight: 20 }]}>{head.body}</Text>
-          </View>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} showsVerticalScrollIndicator={false}>
+            <View style={styles.head}>
+              <Pill label={head.kicker} tone="green" />
+              <Text style={[T.h1, { marginTop: 12 }]}>{head.title}</Text>
+              <Text style={[T.bodySm, { marginTop: 8, lineHeight: 20 }]}>{head.body}</Text>
+            </View>
 
-          <View style={{ paddingHorizontal: S.screenX, gap: 8 }}>
-            {OFFERS.map((o) => {
-              const on = o.plan === plan;
-              return (
-                <Pressable
-                  key={o.plan}
-                  onPress={() => setPlan(o.plan)}
-                  focusable={false}
-                  accessibilityLabel={o.plan === 'monthly' ? '월 구독 선택' : '연 구독 선택'}
-                  style={[
-                    styles.plan,
-                    { borderColor: on ? C.green : C.border, backgroundColor: on ? C.greenBg : C.surfaceAlt },
-                  ]}
-                >
-                  <View style={[styles.radio, on && { borderColor: C.green }]}>
-                    {on ? <View style={styles.radioDot} /> : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>
-                        {o.plan === 'monthly' ? '월 구독' : '연 구독'}
-                      </Text>
-                      {o.plan === 'yearly' ? <Pill label={`${YEARLY_SAVE_PCT}% 할인`} tone="green" /> : null}
+            <View style={{ paddingHorizontal: S.screenX, gap: 8 }}>
+              {OFFERS.map((o) => {
+                const on = o.plan === plan;
+                return (
+                  <Pressable
+                    key={o.plan}
+                    onPress={() => setPlan(o.plan)}
+                    focusable={false}
+                    accessibilityLabel={o.plan === 'monthly' ? '월 구독 선택' : '연 구독 선택'}
+                    style={[
+                      styles.plan,
+                      { borderColor: on ? C.green : C.border, backgroundColor: on ? C.greenBg : C.surfaceAlt },
+                    ]}
+                  >
+                    <View style={[styles.radio, on && { borderColor: C.green }]}>
+                      {on ? <View style={styles.radioDot} /> : null}
                     </View>
-                    <Text style={[T.meta, { marginTop: 4, fontSize: 11.5 }]} numberOfLines={1}>
-                      {o.perks.slice(0, 2).join(' · ')}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, fontVariant: ['tabular-nums'] }}>{o.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>
+                          {o.plan === 'monthly' ? '월 구독' : '연 구독'}
+                        </Text>
+                        {o.plan === 'yearly' ? <Pill label={`${YEARLY_SAVE_PCT}% 할인`} tone="green" /> : null}
+                      </View>
+                      <Text style={[T.meta, { marginTop: 4, fontSize: 11.5 }]} numberOfLines={1}>
+                        {o.perks.slice(0, 2).join(' · ')}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, fontVariant: ['tabular-nums'] }}>{o.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
 
-          <View style={{ paddingHorizontal: S.screenX, paddingTop: 14, gap: 8 }}>
+            {__DEV__ ? (
+              <Pressable
+                onPress={() => {
+                  setPro(true);
+                  closePro();
+                }}
+                style={{ padding: 12, alignItems: 'center' }}
+                accessibilityLabel="테스트용 Pro 전환"
+                focusable={false}
+              >
+                <Text style={{ fontSize: 11, color: C.textFaint }}>테스트용: 결제 없이 이 기기만 Pro로 전환</Text>
+              </Pressable>
+            ) : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingTop: 4 }}>
+              <Icon name="lock" size={11} color={C.textFaint} />
+              <Text style={{ fontSize: 10, color: C.textFaint }}>스토어 계정에 청구 · 해지 전까지 자동 갱신</Text>
+            </View>
+            <Text style={styles.fine}>보안 정보 제공 서비스이며, 자산 손실을 보상하지 않습니다.</Text>
+          </ScrollView>
+
+          <View style={{ paddingHorizontal: S.screenX, paddingTop: 10, gap: 8 }}>
             <Btn
               label={busy ? '결제 중…' : `${PLANS[plan].label}으로 구독`}
               variant="green"
@@ -113,24 +139,6 @@ export function ProModal() {
             <Btn label="닫기" variant="quiet" onPress={closePro} />
           </View>
           {err ? <Text style={{ fontSize: 11.5, color: C.redBright, paddingHorizontal: S.screenX, paddingTop: 8 }}>{err}</Text> : null}
-          {__DEV__ ? (
-            <Pressable
-              onPress={() => {
-                setPro(true);
-                closePro();
-              }}
-              style={{ padding: 12, alignItems: 'center' }}
-              accessibilityLabel="테스트용 Pro 전환"
-              focusable={false}
-            >
-              <Text style={{ fontSize: 11, color: C.textFaint }}>테스트용: 결제 없이 이 기기만 Pro로 전환</Text>
-            </Pressable>
-          ) : null}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingTop: 4 }}>
-            <Icon name="lock" size={11} color={C.textFaint} />
-            <Text style={{ fontSize: 10, color: C.textFaint }}>스토어 계정에 청구 · 해지 전까지 자동 갱신</Text>
-          </View>
-          <Text style={styles.fine}>보안 정보 제공 서비스이며, 자산 손실을 보상하지 않습니다.</Text>
         </View>
       </View>
     </Modal>
@@ -145,7 +153,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderWidth: 1,
     borderColor: C.border,
-    paddingBottom: 18,
+    maxHeight: '100%',
   },
   grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: C.surfaceHi, alignSelf: 'center', marginTop: 10 },
   head: { paddingHorizontal: S.screenX, paddingTop: 14, paddingBottom: 18 },

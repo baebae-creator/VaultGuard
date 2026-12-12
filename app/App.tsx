@@ -1,13 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, StatusBar as RNStatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as NavigationBar from 'expo-navigation-bar';
 import { ProModal } from './src/components/ProModal';
 import { Icon, type IconName } from './src/components/Icon';
 import { C } from './src/theme';
 import { StoreProvider } from './src/store';
+import { padBottomOf, padTopOf, useSafeInsets } from './src/lib/insets';
 import { configurePush } from './src/lib/push';
 import { isTab, type Route, type Tab } from './src/nav';
 import { HomeScreen } from './src/screens/Home';
@@ -31,27 +32,14 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
   document.head.appendChild(el);
 }
 
-/** 인셋이 0으로 보고되는 예외(웹·측정 전 첫 프레임·일부 안드로이드 커스텀 ROM)에서도 상태바에 붙지 않게 두는 최소 여백. */
-const MIN_TOP = 12;
-
-/**
- * 안드로이드 상단 여백.
- * edge-to-edge(Android 15+)에서 react-native-safe-area-context 가 0을 보고하는 경우가 있어
- * StatusBar.currentHeight 도 함께 본다 — 실기기에서 헤더가 상태바에 반쯤 잘리던 문제의 보강.
- */
-const androidTop = () => {
-  const h = RNStatusBar.currentHeight;
-  return typeof h === 'number' && Number.isFinite(h) ? h : 24;
-};
-
 function Shell() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [stack, setStack] = useState<Route[]>([]);
   const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-
-  const padTop = Platform.OS === 'web' ? 0 : Math.max(insets.top, Platform.OS === 'android' ? androidTop() : 0, MIN_TOP);
-  const padBottom = Platform.OS === 'web' ? 12 : Math.max(insets.bottom, 10);
+  // 상단 = 상태바·컷아웃, 하단 = 내비게이션 바(3버튼·제스처). 기종·회전·키보드 변화에 다시 측정된다.
+  const insets = useSafeInsets();
+  const padTop = padTopOf(insets.top);
+  const padBottom = padBottomOf(insets.bottom);
 
   const go = useCallback(
     (r: Route) => {
@@ -95,7 +83,8 @@ function Shell() {
     <View style={styles.page}>
       <View style={[styles.shell, width > 560 && styles.shellWide, { paddingTop: padTop }]}>
         <StatusBar style="light" />
-        <View style={{ flex: 1 }}>{content}</View>
+        {/* 탭 화면은 아래 탭바가 하단 여백을 맡고, 설정처럼 밀려 올라온 화면은 여기서 확보한다. */}
+        <View style={{ flex: 1, paddingBottom: isTab(route) ? 0 : padBottom }}>{content}</View>
         {isTab(route) ? (
           <View style={[styles.tabbar, { paddingBottom: padBottom }]}>
             {TABS.map((t) => {
@@ -134,6 +123,16 @@ function Shell() {
 }
 
 export default function App() {
+  // SafeAreaProvider 는 폰트 로딩·스플래시와 무관하게 항상 최상단에 붙인다.
+  // (폰트를 기다리며 null 을 반환하면 그동안 인셋을 재는 네이티브 뷰가 없어 0 으로 굳을 수 있다)
+  return (
+    <SafeAreaProvider>
+      <Boot />
+    </SafeAreaProvider>
+  );
+}
+
+function Boot() {
   const [fontsLoaded, fontError] = useFonts({
     Oxanium_800ExtraBold: require('./assets/fonts/Oxanium-ExtraBold.ttf'),
     Oxanium_600SemiBold: require('./assets/fonts/Oxanium-SemiBold.ttf'),
@@ -154,14 +153,13 @@ export default function App() {
   }, []);
 
   // 폰트를 못 읽어도 화면은 뜨게 한다(그때는 시스템 서체로 대체된다).
-  if (!fontsLoaded && !fontError) return null;
+  // 기다리는 동안에도 인셋 측정용 뷰는 살아 있어야 하므로 null 대신 같은 배경만 그린다.
+  if (!fontsLoaded && !fontError) return <View style={styles.page} />;
 
   return (
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <StoreProvider>
-        <Shell />
-      </StoreProvider>
-    </SafeAreaProvider>
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
   );
 }
 

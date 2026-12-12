@@ -246,11 +246,16 @@ export function ScanButton({
       })}
     >
       <Icon name={icon} size={17} color={fg} strokeWidth={2.4} />
-      <View>
-        <Text style={{ fontSize: 14.5, fontWeight: '800', color: fg, letterSpacing: -0.2 }}>
+      {/* 글씨가 버튼 폭보다 길면 좌우로 삐져나가 잘렸다 — 폭을 줄이고 말줄임으로 넘긴다. */}
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '800', color: fg, letterSpacing: -0.2, textAlign: 'center' }}>
           {busy ? '확인 중…' : label}
         </Text>
-        {sub ? <Text style={{ fontSize: 10, color: subFg, marginTop: 1 }}>{sub}</Text> : null}
+        {sub ? (
+          <Text numberOfLines={2} style={{ fontSize: 10, color: subFg, marginTop: 1, textAlign: 'center' }}>
+            {sub}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );
