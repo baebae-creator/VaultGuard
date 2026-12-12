@@ -513,7 +513,25 @@ export async function scanContract(chainId: ChainId, address: string): Promise<C
   const flags = phishingFlags(risk);
   if (flags.length) score -= 45;
 
+  // 주요 거래소에 상장됐거나 GoPlus 신뢰 목록에 있는 토큰은 소유자 권한(발행·정지·블랙리스트)이
+  // 있어도 '사기'로 단정하지 않는다. 점수를 주의 하한으로 눌러 준다.
+  const wellKnown =
+    token?.is_in_cex?.listed === '1' || token?.trust_list === '1' || Number(approval?.trust_list ?? 0) > 0;
+  if (wellKnown && !findings.some((f) => f.level === 'danger' && /허니팟|탈취|자기 파괴/.test(f.label))) {
+    if (!findings.some((f) => f.label === '주요 거래소 상장 · 신뢰 목록')) {
+      findings.push({
+        label: '주요 거래소 상장 · 신뢰 목록',
+        detail: '여러 거래소에 상장되어 있고 GoPlus 신뢰/상장 목록에 있습니다. 위 항목은 소유자 권한이며 사기 이력과는 다릅니다.',
+        level: 'safe',
+        deduct: 0,
+      });
+    }
+    score = Math.max(score, 55);
+  }
+
   const s = Math.max(0, Math.min(100, Math.round(score)));
+  const order: Record<RiskLevel, number> = { danger: 0, warn: 1, safe: 2 };
+  findings.sort((a, b) => order[a.level] - order[b.level] || b.deduct - a.deduct);
   return {
     kind: 'contract',
     address,

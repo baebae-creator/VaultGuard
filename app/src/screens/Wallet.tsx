@@ -12,9 +12,11 @@ import {
   isEvmAddress,
   phishingFlags,
   revokeUrl,
+  scanContract,
   scanWallet,
   shortAddr,
   type ChainId,
+  type ContractReport,
   type WalletReport,
 } from '../lib/goplus';
 import { chunkAddress, compareAddresses, toChecksum, type ChecksumState } from '../lib/checksum';
@@ -27,6 +29,7 @@ import type { RiskLevel } from '../theme';
 type Mode = 'approve' | 'compare' | 'watch';
 
 const SAMPLE = '0x3DdfA8eC3052539b6C9549F12cEA2C295cfF5296';
+const SAMPLE_TOKEN = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 
 const CHECKSUM_KO: Record<ChecksumState, string> = {
   valid: '체크섬 일치(EIP-55)',
@@ -115,10 +118,12 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
   } = useStore();
   const [address, setAddress] = useState(selected?.address ?? '');
   const [chainId, setChainId] = useState<ChainId>(selected?.chainId ?? '1');
+  const [target, setTarget] = useState<'wallet' | 'contract'>('wallet');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | RiskLevel>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [contract, setContract] = useState<ContractReport | null>(null);
   const [report, setReport] = useState<WalletReport | null>(
     lastWallet && lastWallet.address.toLowerCase() === (selected?.address ?? '').toLowerCase() ? lastWallet : null,
   );
@@ -128,13 +133,28 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
 
   const run = async () => {
     if (!valid) {
-      setErr('0x로 시작하는 40자리 EVM 지갑 주소를 입력하세요.');
+      setErr('0x로 시작하는 40자리 EVM 주소를 입력하세요.');
       return;
     }
     if (consume('wallet') === 'limit') return;
     setBusy(true);
     setErr(null);
     setSavedNotice(null);
+
+    if (target === 'contract') {
+      const c = await scanContract(chainId, address.trim());
+      setContract(c);
+      setBusy(false);
+      logHistory({
+        kind: 'contract',
+        title: `컨트랙트 검사 · ${c.symbol || c.name}`,
+        score: c.score,
+        level: c.level,
+        note: `${chainOf(chainId).short} · 항목 ${c.findings.length}`,
+      });
+      return;
+    }
+
     const r = await scanWallet(chainId, address.trim());
     setReport(r);
     setBusy(false);
@@ -174,7 +194,11 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
           <Text style={[T.micro]}>네트워크</Text>
           <Text style={{ fontSize: 10.5, color: C.textFaint }}>GoPlus 실시간 조회</Text>
         </View>
-        <View style={{ marginTop: 10 }}>
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 9 }}>
+          <MiniPill label="지갑 주소" active={target === 'wallet'} onPress={() => { setTarget('wallet'); setErr(null); }} />
+          <MiniPill label="토큰·컨트랙트" active={target === 'contract'} onPress={() => { setTarget('contract'); setErr(null); }} />
+        </View>
+        <View style={{ marginTop: 12 }}>
           <ChainChips value={chainId} onChange={setChainId} compact />
         </View>
 
@@ -185,8 +209,8 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
               setAddress(v);
               setErr(null);
             }}
-            placeholder="0x… 지갑 주소"
-            icon="wallet"
+            placeholder={target === 'wallet' ? '0x… 지갑 주소' : '0x… 토큰·컨트랙트 주소'}
+            icon={target === 'wallet' ? 'wallet' : 'shield'}
             autoCapitalize="none"
             right={
               address ? (
@@ -199,7 +223,7 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
           />
         </View>
 
-        {wallets.length ? (
+        {target === 'wallet' && wallets.length ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
             {wallets.map((w) => (
               <MiniPill
@@ -217,26 +241,34 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
         ) : null}
 
         <ScanButton
-          label={busy ? '승인 조회 중…' : 'Approve 승인 스캔'}
-          sub={pro ? '지갑의 모든 토큰 승인을 확인합니다' : `오늘 ${scansLeft('wallet')}회 남음 · 지갑은 무료 1개`}
+          label={busy ? '조회 중…' : target === 'wallet' ? 'Approve 승인 스캔' : '토큰 위험 검사'}
+          sub={
+            pro
+              ? target === 'wallet'
+                ? '지갑의 모든 토큰 승인을 확인합니다'
+                : '허니팟·세금·소유자 권한·승인 남용을 확인합니다'
+              : `오늘 ${scansLeft('wallet')}회 남음 · 지갑은 무료 1개`
+          }
           onPress={run}
           busy={busy}
           disabled={!valid}
-          icon="search"
+          icon={target === 'wallet' ? 'search' : 'shield'}
         />
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
           <Pressable
             onPress={() => {
-              setAddress(SAMPLE);
+              setAddress(target === 'wallet' ? SAMPLE : SAMPLE_TOKEN);
               setChainId('1');
             }}
             focusable={false}
-            accessibilityLabel="예시 지갑 주소 넣기"
+            accessibilityLabel="예시 주소 넣기"
           >
-            <Text style={{ fontSize: 11, color: C.textFaint }}>예시 공개 지갑 주소 넣기</Text>
+            <Text style={{ fontSize: 11, color: C.textFaint }}>
+              {target === 'wallet' ? '예시 공개 지갑 주소 넣기' : '예시 토큰(USDT) 주소 넣기'}
+            </Text>
           </Pressable>
-          {report && !wallets.some((w) => w.address.toLowerCase() === report.address.toLowerCase() && w.chainId === report.chainId) ? (
+          {target === 'wallet' && report && !wallets.some((w) => w.address.toLowerCase() === report.address.toLowerCase() && w.chainId === report.chainId) ? (
             <Btn label="이 지갑 저장" small variant="outline" onPress={save} />
           ) : null}
         </View>
@@ -252,7 +284,7 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
         />
       </View>
 
-      {report && !report.error ? (
+      {target === 'wallet' && report && !report.error ? (
         <>
           <View style={{ paddingHorizontal: S.screenX }}>
             <SectionTitle label="스캔 결과" right="새로고침" onRight={run} />
@@ -401,12 +433,93 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
         </>
       ) : null}
 
-      {!report ? (
+      {target === 'contract' && contract ? (
+        <>
+          <View style={{ paddingHorizontal: S.screenX }}>
+            <SectionTitle label="컨트랙트 검사 결과" right="새로고침" onRight={run} />
+          </View>
+          <Card style={{ marginHorizontal: S.screenX }} pad={15}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <ScoreRing score={contract.score} size={92} stroke={8} label={LEVEL[contract.level].ko} />
+              <View style={{ flex: 1, gap: 5 }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }} numberOfLines={1}>
+                  {contract.isToken ? `${contract.symbol || '토큰'}` : contract.name}
+                </Text>
+                <Text style={{ fontSize: 11, color: C.textFaint }} numberOfLines={1}>
+                  {contract.isToken ? contract.name : '승인 대상 컨트랙트'}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                  <Pill label={chainOf(contract.chainId).ko} tone="outline" size="xs" />
+                  <Pill label={contract.isToken ? '토큰' : '컨트랙트'} tone="neutral" size="xs" />
+                </View>
+              </View>
+            </View>
+            {contract.error ? (
+              <Text style={{ fontSize: 11.5, color: C.amberBright, marginTop: 10 }}>{contract.error}</Text>
+            ) : null}
+            {contract.phishingFlags.length ? (
+              <View style={{ marginTop: 12, backgroundColor: C.redBg, borderRadius: 10, padding: 10 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.redBright, marginBottom: 3 }}>주소 평판 위험</Text>
+                <Text style={{ fontSize: 11, lineHeight: 16, color: C.textSub }}>{contract.phishingFlags.join(' · ')}</Text>
+              </View>
+            ) : null}
+          </Card>
+
+          <View style={{ paddingHorizontal: S.screenX, marginTop: 10, gap: 8 }}>
+            {contract.findings.length ? (
+              contract.findings.map((f, i) => (
+                <Card key={`${f.label}-${i}`} tone={f.level === 'safe' ? undefined : f.level} pad={13}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Icon
+                      name={f.level === 'safe' ? 'check' : f.level === 'danger' ? 'shieldAlert' : 'alert'}
+                      size={15}
+                      color={LEVEL[f.level].fg}
+                    />
+                    <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: C.text }}>{f.label}</Text>
+                    <LevelPill level={f.level} size="xs" />
+                  </View>
+                  <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 6 }}>{f.detail}</Text>
+                </Card>
+              ))
+            ) : (
+              <Card pad={16}>
+                <Row icon="shieldCheck" title="위험 신호가 발견되지 않았습니다" sub="허니팟·과도한 세금·숨은 소유자·승인 남용 패턴이 없습니다." tone={C.greenBright} />
+              </Card>
+            )}
+          </View>
+
+          <View style={{ paddingHorizontal: S.screenX, marginTop: 10, flexDirection: 'row', gap: 8 }}>
+            <Btn
+              label="익스플로러에서 보기"
+              small
+              variant="outline"
+              icon="external"
+              onPress={() => Linking.openURL(explorerAddress(contract.chainId, contract.address))}
+            />
+          </View>
+          <Text style={styles.footNote}>
+            GoPlus token_security·approval_security·address_security 실시간 조회 결과입니다. 소스 미공개·프록시
+            컨트랙트는 실제 동작이 다를 수 있으니 소액으로 먼저 확인하세요.
+          </Text>
+        </>
+      ) : null}
+
+      {target === 'wallet' && !report ? (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 6 }}>
           <Empty
             icon="scan"
             title="아직 스캔한 지갑이 없습니다"
             body="주소를 입력하고 스캔하면 토큰별 승인·무제한 승인·악성 컨트랙트를 한눈에 보여 드립니다. 개인키는 필요 없습니다."
+          />
+        </View>
+      ) : null}
+
+      {target === 'contract' && !contract ? (
+        <View style={{ paddingHorizontal: S.screenX, marginTop: 6 }}>
+          <Empty
+            icon="shield"
+            title="토큰·컨트랙트 주소를 검사하세요"
+            body="허니팟, 매수·매도 세금, 무한 발행, 숨은 소유자, 승인 남용 패턴을 실제 온체인 데이터로 확인합니다."
           />
         </View>
       ) : null}
