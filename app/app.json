@@ -55,8 +55,7 @@
         {
           "color": "#10B981"
         }
-      ],
-      "expo-splash-screen"
+      ]
     ]
   }
 }

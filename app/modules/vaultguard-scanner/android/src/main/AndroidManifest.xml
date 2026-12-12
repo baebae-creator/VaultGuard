@@ -17,6 +17,19 @@
     <package android:name="com.splashtop.remote.pad.v2" />
     <package android:name="tv.parsec.client" />
 
+    <!-- 출처 미상 앱 설치·화면 덮기 허용 여부를 확인할 대표 앱(브라우저·메신저·파일관리자) -->
+    <package android:name="com.android.chrome" />
+    <package android:name="com.sec.android.app.sbrowser" />
+    <package android:name="com.sec.android.app.myfiles" />
+    <package android:name="com.google.android.apps.nbu.files" />
+    <package android:name="com.kakao.talk" />
+    <package android:name="com.samsung.android.messaging" />
+    <package android:name="com.google.android.apps.messaging" />
+    <package android:name="org.telegram.messenger" />
+    <package android:name="com.nhn.android.search" />
+    <package android:name="org.mozilla.firefox" />
+    <package android:name="com.whatsapp" />
+
     <intent>
       <action android:name="android.accessibilityservice.AccessibilityService" />
     </intent>

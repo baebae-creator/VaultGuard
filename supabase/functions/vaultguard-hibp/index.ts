@@ -30,6 +30,27 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json", "Cache-Control": "private, max-age=300", ...CORS },
   });
 
+// 남용 방지: anon 키는 앱 번들에 공개돼 있어 누구나 이 함수를 부를 수 있다.
+// 그대로 두면 남의 유료 HIBP 한도를 대신 쓰는 '공짜 조회기'가 된다 → IP당 시간 10회로 제한.
+// (Edge Function 인스턴스별 메모리 기준이라 완벽하진 않지만, 대량 남용은 막는다.)
+const WINDOW_MS = 60 * 60 * 1000;
+const PER_IP = Number(Deno.env.get("HIBP_PER_IP_HOURLY") ?? "10");
+const hits = new Map<string, number[]>();
+const cacheMap = new Map<string, { at: number; body: unknown }>();
+
+function limited(ip: string): boolean {
+  const now = Date.now();
+  const arr = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (arr.length >= PER_IP) {
+    hits.set(ip, arr);
+    return true;
+  }
+  arr.push(now);
+  hits.set(ip, arr);
+  if (hits.size > 5000) hits.clear();
+  return false;
+}
+
 interface Breach {
   Name: string;
   Title: string;
@@ -53,13 +74,23 @@ Deno.serve(async (req) => {
     return json({ error: "invalid email" }, 400);
   }
 
+  const cached = cacheMap.get(email);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return json(cached.body);
+
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
+  if (limited(ip)) return json({ error: "조회가 너무 잦습니다. 1시간 뒤 다시 시도하세요" }, 429);
+
   const url = `https://haveibeenpwned.com/api/v3/breachedaccount/${encodeURIComponent(email)}?truncateResponse=false`;
   try {
     const res = await fetch(url, {
       headers: { "hibp-api-key": HIBP_KEY, "user-agent": HIBP_UA, Accept: "application/json" },
     });
 
-    if (res.status === 404) return json({ breaches: [], count: 0 });
+    if (res.status === 404) {
+      const body = { breaches: [], count: 0 };
+      cacheMap.set(email, { at: Date.now(), body });
+      return json(body);
+    }
     if (res.status === 429) return json({ error: "HIBP rate limit — 잠시 후 다시 시도하세요" }, 429);
     if (res.status === 401) return json({ error: "HIBP key rejected" }, 502);
     if (!res.ok) return json({ error: `HIBP ${res.status}` }, 502);
@@ -71,7 +102,10 @@ Deno.serve(async (req) => {
       date: b.BreachDate,
       dataClasses: b.DataClasses ?? [],
     }));
-    return json({ breaches, count: breaches.length });
+    const body = { breaches, count: breaches.length };
+    if (cacheMap.size > 2000) cacheMap.clear();
+    cacheMap.set(email, { at: Date.now(), body });
+    return json(body);
   } catch {
     return json({ error: "HIBP request failed" }, 502);
   }

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WalletReport } from './lib/goplus';
 import type { ChainId } from './lib/goplus';
@@ -99,6 +100,8 @@ interface Store extends Persisted {
   clearHistory: () => void;
   /** 실제 스캔을 실행할 때만 무료 횟수를 1회 센다. */
   consume: (k: ScanKind) => 'ok' | 'limit';
+  /** 네트워크 오류 등으로 결과를 못 받았을 때 센 횟수를 돌려준다. */
+  refund: (k: ScanKind) => void;
   setEmail: (v: string) => void;
   toggleTwofa: (key: string) => void;
   setAlerts: (k: keyof Persisted['alerts'], v: boolean) => void;
@@ -135,10 +138,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // 저장은 400ms 모아서 한 번에 — 입력 한 글자마다 전체 상태(승인 목록 포함)를 직렬화하지 않는다.
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(state);
+  latest.current = state;
   useEffect(() => {
     if (!hydrated.current) return;
-    AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      AsyncStorage.setItem(KEY, JSON.stringify(latest.current)).catch(() => {});
+    }, 400);
   }, [state]);
+  // 앱이 백그라운드로 가면 남은 저장을 즉시 내보낸다.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active' && saveTimer.current && hydrated.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        AsyncStorage.setItem(KEY, JSON.stringify(latest.current)).catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const setPro = useCallback((v: boolean) => setState((s) => ({ ...s, pro: v })), []);
 
@@ -251,6 +273,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.pro, state.quota],
   );
 
+  const refund = useCallback((k: ScanKind) => {
+    setState((s) => {
+      if (s.quota.date !== today() || s.quota[k] <= 0) return s;
+      return { ...s, quota: { ...s.quota, [k]: s.quota[k] - 1 } };
+    });
+  }, []);
+
   const setEmail = useCallback((v: string) => setState((s) => ({ ...s, email: v })), []);
   const toggleTwofa = useCallback(
     (key: string) => setState((s) => ({ ...s, twofa: { ...s.twofa, [key]: !s.twofa[key] } })),
@@ -294,6 +323,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       logHistory,
       clearHistory,
       consume,
+      refund,
       setEmail,
       toggleTwofa,
       setAlerts,
@@ -318,6 +348,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     logHistory,
     clearHistory,
     consume,
+    refund,
     setEmail,
     toggleTwofa,
     setAlerts,

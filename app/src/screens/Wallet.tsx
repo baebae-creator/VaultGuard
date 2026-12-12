@@ -123,6 +123,7 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
     pro,
     scansLeft,
     consume,
+    refund,
     setLastWallet,
     logHistory,
     addWallet,
@@ -136,6 +137,8 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | RiskLevel>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
+  // 승인이 수백 건인 지갑도 있어 한 번에 30건씩만 그린다.
+  const [visible, setVisible] = useState(30);
   const [contract, setContract] = useState<ContractReport | null>(null);
   const [report, setReport] = useState<WalletReport | null>(
     lastWallet && lastWallet.address.toLowerCase() === (selected?.address ?? '').toLowerCase() ? lastWallet : null,
@@ -158,6 +161,10 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
       const c = await scanContract(chainId, address.trim());
       setContract(c);
       setBusy(false);
+      if (c.error && !c.findings.length) {
+        refund('wallet');
+        return;
+      }
       logHistory({
         kind: 'contract',
         title: `컨트랙트 검사 · ${c.symbol || c.name}`,
@@ -171,8 +178,10 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
     const r = await scanWallet(chainId, address.trim());
     setReport(r);
     setBusy(false);
+    setVisible(30);
     if (r.error) {
-      setErr(r.error);
+      setErr(`${r.error} — 무료 횟수는 차감하지 않았습니다.`);
+      refund('wallet');
       return;
     }
     setLastWallet(r);
@@ -333,7 +342,7 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
           </Card>
 
           <View style={{ paddingHorizontal: S.screenX, flexDirection: 'row', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-            <MiniPill label={`전체 ${report.total}`} active={filter === 'all'} onPress={() => setFilter('all')} />
+            <MiniPill label={`전체 ${report.total}`} active={filter === 'all'} onPress={() => { setFilter('all'); setVisible(30); }} />
             <MiniPill label={`위험 ${report.dangerCount}`} active={filter === 'danger'} onPress={() => setFilter('danger')} tone={C.redBright} />
             <MiniPill label={`주의 ${report.warnCount}`} active={filter === 'warn'} onPress={() => setFilter('warn')} tone={C.amberBright} />
             <MiniPill label={`안전 ${report.safeCount}`} active={filter === 'safe'} onPress={() => setFilter('safe')} tone={C.greenBright} />
@@ -343,7 +352,7 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
             {filtered.length === 0 ? (
               <Empty title="해당 항목이 없습니다" body="다른 등급을 선택해 보세요." icon="check" />
             ) : (
-              filtered.map((f) => {
+              filtered.slice(0, visible).map((f) => {
                 const open = expanded === f.id;
                 return (
                   <Card key={f.id} pad={0} tone={f.level === 'safe' ? undefined : f.level} style={{ overflow: 'hidden' }}>
@@ -437,6 +446,15 @@ function ApprovePanel({ go }: { go: (r: Route) => void }) {
                 );
               })
             )}
+            {filtered.length > visible ? (
+              <Btn
+                label={`${Math.min(30, filtered.length - visible)}건 더 보기 (남은 ${filtered.length - visible}건)`}
+                small
+                variant="outline"
+                onPress={() => setVisible((v) => v + 30)}
+                style={{ alignSelf: 'center', marginTop: 4 }}
+              />
+            ) : null}
           </View>
 
           <Text style={styles.footNote}>

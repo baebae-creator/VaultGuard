@@ -37,6 +37,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     logHistory,
     watch,
     consume,
+    refund,
     scansLeft,
   } = useStore();
   const [busy, setBusy] = useState(false);
@@ -77,7 +78,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         level: f.level,
         title: f.title,
         detail: f.detail,
-        icon: f.action === 'overlay' ? 'eye' : f.action === 'settings' ? 'settings' : f.action === 'app' ? 'phone' : 'shieldAlert',
+        icon: f.action === 'overlay' ? 'eye' : f.action === 'settings' || f.action === 'install' ? 'settings' : f.action === 'app' ? 'phone' : 'shieldAlert',
         onPress: () => go({ name: 'device' }),
       });
     }
@@ -112,18 +113,24 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     if (target && !canWallet) {
       setNotice('오늘 무료 지갑 스캔을 다 사용해 기기만 진단했습니다. Pro는 무제한입니다.');
     }
+    // 지갑 조회가 실패하면 직전 결과를 덮어쓰지 않고, 무료 횟수도 돌려준다.
+    const walletOk = !!w && !w.error;
+    if (w && !walletOk) {
+      refund('wallet');
+      setNotice(`지갑 조회 실패(${w.error}) — 기기만 진단했고 무료 횟수는 차감하지 않았습니다.`);
+    }
     setDevice(d);
-    if (w) setLastWallet(w);
+    if (w && walletOk) setLastWallet(w);
     const da = analyzeDevice(d);
-    const aScore = w ? approvalScoreOf(w.findings, []) : null;
-    const pScore = w ? (w.phishingFlags.length ? Math.max(15, 100 - w.phishingFlags.length * 25) : 100) : null;
+    const aScore = w && walletOk ? approvalScoreOf(w.findings, []) : null;
+    const pScore = w && walletOk ? (w.phishingFlags.length ? Math.max(15, 100 - w.phishingFlags.length * 25) : 100) : null;
     const total = aScore != null && pScore != null ? Math.round(da.score * 0.45 + aScore * 0.35 + pScore * 0.2) : da.score;
     logHistory({
       kind: 'device',
       title: '10초 통합 진단',
       score: total,
       level: levelOf(total),
-      note: `기기 ${da.score}${w ? ` · 지갑 ${w.score}` : ''}`,
+      note: `기기 ${da.score}${w && walletOk ? ` · 지갑 ${w.score}` : ''}`,
     });
     const wait = Math.max(0, 1500 - (Date.now() - started));
     setTimeout(() => {

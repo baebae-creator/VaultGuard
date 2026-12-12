@@ -51,7 +51,12 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+          # R8 코드 축소 + 리소스 축소로 APK 용량·시작 속도를 줄인다(Expo 템플릿이 읽는 속성).
+          ./gradlew assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.enableMinifyInReleaseBuilds=true \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+            --no-daemon
 
       - name: Verify no high-risk permissions in merged manifest
         working-directory: app/android
