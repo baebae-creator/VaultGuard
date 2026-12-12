@@ -39,12 +39,6 @@ jobs:
           curl --fail-with-body -sS -X POST "$SUPABASE_URL/functions/v1/watch-check" \
             -H "Authorization: Bearer $SERVICE_KEY" \
             -H "Content-Type: application/json" \
-            -d '{}' | tee /tmp/watch.json
+            -d '{}' -o /tmp/watch.json
           echo
-          python3 - <<'PY'
-import json
-d=json.load(open('/tmp/watch.json'))
-print('wallets', d.get('wallets'), 'approvals', d.get('approvals'), 'alerts', d.get('alerts'), 'pushed', d.get('pushed'))
-if not d.get('ok'):
-    raise SystemExit('watch-check failed: ' + str(d.get('error')))
-PY
+          python3 -c "import json,sys; d=json.load(open('/tmp/watch.json')); print('wallets', d.get('wallets'), 'approvals', d.get('approvals'), 'alerts', d.get('alerts'), 'pushed', d.get('pushed')); sys.exit(0 if d.get('ok') else 1)"
