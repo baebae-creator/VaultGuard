@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!--
+    패키지 가시성(Android 11+).
+    QUERY_ALL_PACKAGES 는 요구하지 않는다(Play 정책상 고위험). 대신 아래처럼
+    '확인하려는 원격제어 앱'과 '접근성 서비스'만 조회 대상으로 선언해,
+    설치된 전체 앱 목록을 훑지 않고도 필요한 사실만 읽는다.
+  -->
+  <queries>
+    <package android:name="com.teamviewer.teamviewer.market.mobile" />
+    <package android:name="com.teamviewer.quicksupport.market" />
+    <package android:name="com.anydesk.anydeskandroid" />
+    <package android:name="com.carriez.flutter_hbb" />
+    <package android:name="com.google.chromeremotedesktop" />
+    <package android:name="com.sand.airdroid" />
+    <package android:name="com.microsoft.rdc.androidx" />
+    <package android:name="com.splashtop.remote.pad.v2" />
+    <package android:name="tv.parsec.client" />
+
+    <intent>
+      <action android:name="android.accessibilityservice.AccessibilityService" />
+    </intent>
+  </queries>
+
+</manifest>

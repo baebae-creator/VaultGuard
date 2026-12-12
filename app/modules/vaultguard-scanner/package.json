@@ -1,0 +1,7 @@
+{
+  "name": "vaultguard-scanner",
+  "version": "0.1.0",
+  "description": "VaultGuard read-only device security scanner (Android)",
+  "main": "index.ts",
+  "private": true
+}

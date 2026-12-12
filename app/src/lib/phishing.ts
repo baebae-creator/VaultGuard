@@ -1,0 +1,356 @@
+/**
+ * 스미싱·피싱 링크 검사 — 붙여넣은 문자·링크를 실제로 분석한다.
+ *
+ * 하는 일
+ *  1) 문자 안의 링크를 뽑아 도메인·경로를 분해한다.
+ *  2) RDAP(rdap.org, 공개·무키)로 도메인 등록일을 조회해 '만든 지 며칠'인지 본다.
+ *  3) 단축URL·유사 도메인(호모그래프)·의심 TLD·브랜드 사칭·IP 주소·스미싱 키워드를 함께 채점한다.
+ *
+ * 링크를 클릭하지 않는다. 문자열만 읽는다.
+ */
+import type { RiskLevel } from '../theme';
+import { getJson } from './http';
+
+const URL_RE =
+  /((?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,})(?::\d{2,5})?(?:\/[^\s<>"'{}|\\^`[\]]*)?)/gi;
+
+const SHORTENERS = new Set([
+  'bit.ly', 't.co', 'goo.gl', 'tinyurl.com', 'me2.do', 'url.kr', 'vo.la', 'han.gl', 'buly.kr',
+  'cutt.ly', 'is.gd', 'ow.ly', 'buff.ly', 'rebrand.ly', 's.id', 't.ly', 'shorturl.at', 'nanoid.kr',
+  'abit.ly', 'link.kt', 'lurl.kr', 'qt.ax', 'zrr.kr', 'han.gl',
+]);
+
+const SUSPICIOUS_TLDS = new Set([
+  'zip', 'mov', 'top', 'xyz', 'click', 'work', 'gq', 'tk', 'ml', 'ga', 'cf', 'icu', 'buzz',
+  'rest', 'cam', 'monster', 'cfd', 'loan', 'men', 'date', 'quest', 'sbs', 'surf', 'bar', 'best',
+  'life', 'lol', 'bond', 'cyou', 'fit', 'shop', 'store', 'live', 'online', 'site', 'space', 'website',
+]);
+
+const SMISHING_KEYWORDS = [
+  '대출', '환급', '지원금', '당첨', '미납', '과태료', '범칙금', '압류', '소송', '채권',
+  '검찰', '경찰', '법원', '수사', '고소', '계좌', '송금', '입금', '본인확인', '인증번호',
+  '배송', '택배', '주소지', '반송', '보안', '잠금', '해외결제', '승인취소', '카드정지',
+  '고객센터', '상담원', '투자', '수익', '리딩방', '코인', '에어드랍', '무료', '이벤트',
+  '최대', '100%', '긴급', '즉시', '폐업', '세무', '국세청', '건강보험', '요금', '연체',
+];
+
+/** 브랜드 사칭 판정에 쓰는 실제 공식 도메인. */
+const BRANDS: Record<string, string[]> = {
+  kb: ['kbstar.com', 'kbbank.co.kr', 'kbcard.com'],
+  국민: ['kbstar.com', 'kbbank.co.kr'],
+  신한: ['shinhan.com', 'shinhanbank.net', 'shinhancard.com'],
+  하나: ['hanabank.com', 'hanacard.co.kr'],
+  우리: ['wooribank.com', 'wooricard.com'],
+  농협: ['nonghyup.com', 'nhcard.co.kr'],
+  ibk: ['ibk.co.kr'],
+  기업은행: ['ibk.co.kr'],
+  카카오: ['kakao.com', 'kakaobank.com', 'kakaopay.com'],
+  카카오뱅크: ['kakaobank.com'],
+  네이버: ['naver.com', 'naver.me'],
+  토스: ['toss.im', 'tossbank.com'],
+  쿠팡: ['coupang.com'],
+  배달의민족: ['baemin.com'],
+  업비트: ['upbit.com'],
+  빗썸: ['bithumb.com'],
+  코인원: ['coinone.co.kr'],
+  바이낸스: ['binance.com'],
+  구글: ['google.com', 'goo.gl'],
+  애플: ['apple.com'],
+  삼성: ['samsung.com'],
+  마이크로소프트: ['microsoft.com', 'live.com'],
+  페이팔: ['paypal.com'],
+  우체국: ['epost.go.kr', 'koreapost.go.kr'],
+  정부24: ['gov.kr'],
+  경찰: ['police.go.kr'],
+  검찰: ['spo.go.kr'],
+  국세청: ['nts.go.kr'],
+  건강보험: ['nhis.or.kr'],
+  코레일: ['korail.com', 'letskorail.com'],
+  넷플릭스: ['netflix.com'],
+  인스타그램: ['instagram.com'],
+};
+
+export interface DomainInfo {
+  registeredAt: string | null;
+  ageDays: number | null;
+  registrar: string | null;
+  status: string | null;
+  notFound: boolean;
+}
+
+export interface LinkEvidence {
+  k: string;
+  v: string;
+  bad?: boolean;
+}
+
+export interface LinkCheck {
+  url: string;
+  host: string;
+  domain: string;
+  https: boolean;
+  ipLiteral: boolean;
+  shortener: boolean;
+  punycode: boolean;
+  suspiciousTld: boolean;
+  brand: string | null;
+  keywordHits: string[];
+  domainInfo: DomainInfo | null;
+  score: number;
+  level: RiskLevel;
+  reasons: string[];
+  evidence: LinkEvidence[];
+}
+
+export interface TextCheck {
+  links: LinkCheck[];
+  textKeywords: string[];
+  score: number;
+  level: RiskLevel;
+  summary: string;
+  checkedAt: number;
+}
+
+const cache = new Map<string, DomainInfo | null>();
+
+/** 도메인의 등록 정보(RDAP). 실패하면 null — 점수에는 '확인 불가'로 반영한다. */
+export async function lookupDomain(domain: string): Promise<DomainInfo | null> {
+  if (cache.has(domain)) return cache.get(domain) ?? null;
+  const r = await getJson<Record<string, unknown>>(`https://rdap.org/domain/${domain}`, { timeout: 9000 });
+  if (!r.ok) {
+    const info: DomainInfo | null = r.status === 404 ? { registeredAt: null, ageDays: null, registrar: null, status: null, notFound: true } : null;
+    cache.set(domain, info);
+    return info;
+  }
+  const d = r.data as {
+    events?: { eventAction?: string; eventDate?: string }[];
+    entities?: { roles?: string[]; vcardArray?: unknown[] }[];
+    status?: string[];
+  };
+  const reg = (d.events ?? []).find((e) => (e.eventAction ?? '').toLowerCase() === 'registration');
+  const registeredAt = reg?.eventDate ?? null;
+  let ageDays: number | null = null;
+  if (registeredAt) {
+    const t = Date.parse(registeredAt);
+    if (Number.isFinite(t)) ageDays = Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  }
+  let registrar: string | null = null;
+  for (const ent of d.entities ?? []) {
+    if ((ent.roles ?? []).includes('registrar')) {
+      const vcard = ent.vcardArray as unknown[] | undefined;
+      const card = Array.isArray(vcard) && Array.isArray(vcard[1]) ? (vcard[1] as unknown[][]) : [];
+      const fn = card.find((row) => Array.isArray(row) && row[0] === 'fn');
+      if (fn && Array.isArray(fn) && typeof fn[3] === 'string') registrar = fn[3];
+      if (!registrar) registrar = '등록기관 확인됨';
+      break;
+    }
+  }
+  const info: DomainInfo = {
+    registeredAt,
+    ageDays,
+    registrar,
+    status: (d.status ?? []).slice(0, 2).join(', ') || null,
+    notFound: false,
+  };
+  cache.set(domain, info);
+  return info;
+}
+
+/** 마지막 두 단계(예: co.kr 은 세 단계)를 등록 도메인으로 본다. */
+export function registrableDomain(host: string): string {
+  const labels = host.toLowerCase().split('.');
+  if (labels.length <= 2) return host.toLowerCase();
+  const second = labels[labels.length - 2];
+  const tld = labels[labels.length - 1];
+  const krSecond = ['co', 'or', 'go', 'ac', 'ne', 'pe', 're', 'hs', 'ms', 'es', 'sc', 'kg'];
+  if (tld.length === 2 && krSecond.includes(second)) return labels.slice(-3).join('.');
+  return labels.slice(-2).join('.');
+}
+
+function safeUrl(raw: string): URL | null {
+  const trimmed = raw.replace(/[),.;'"\]]+$/g, '');
+  try {
+    return new URL(trimmed.startsWith('http') ? trimmed : `http://${trimmed}`);
+  } catch {
+    return null;
+  }
+}
+
+/** 문자 본문에서 링크를 뽑는다(최대 3개). */
+export function extractUrls(text: string): string[] {
+  const out: string[] = [];
+  const re = new RegExp(URL_RE.source, 'gi');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const u = m[1];
+    if (!u.includes('.') || u.length < 4) continue;
+    if (out.some((x) => x === u)) continue;
+    out.push(u);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export function smishingKeywords(text: string): string[] {
+  const t = text.toLowerCase();
+  return SMISHING_KEYWORDS.filter((k) => t.includes(k.toLowerCase())).slice(0, 6);
+}
+
+async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null> {
+  const u = safeUrl(raw);
+  if (!u) return null;
+  const host = u.hostname.toLowerCase();
+  const cleanHost = host.replace(/^www\./, '');
+  const domain = registrableDomain(cleanHost);
+  const tld = domain.split('.').pop() ?? '';
+  const ipLiteral = /^\d{1,3}(\.\d{1,3}){3}$/.test(cleanHost);
+  const shortener = SHORTENERS.has(domain);
+  const punycode = cleanHost.includes('xn--');
+  const suspiciousTld = SUSPICIOUS_TLDS.has(tld);
+  const keywordHits = smishingKeywords(text);
+
+  // 브랜드 사칭: 공식 도메인이 아닌데 브랜드 이름이 도메인/경로에 들어간 경우.
+  let brand: string | null = null;
+  const haystack = `${cleanHost}${u.pathname}`.toLowerCase();
+  for (const [name, official] of Object.entries(BRANDS)) {
+    if (name.length < 2) continue;
+    if (!haystack.includes(name.toLowerCase())) continue;
+    if (official.some((o) => domain === o || domain.endsWith(`.${o}`))) continue;
+    brand = name;
+    break;
+  }
+
+  const info = ipLiteral ? null : await lookupDomain(domain);
+
+  const reasons: string[] = [];
+  const evidence: LinkEvidence[] = [];
+  let score = 100;
+
+  evidence.push({ k: '도메인', v: domain, bad: suspiciousTld || punycode });
+  evidence.push({ k: '연결 방식', v: u.protocol === 'https:' ? 'HTTPS (암호화)' : 'HTTP (암호화 없음)', bad: u.protocol !== 'https:' });
+
+  if (info && !info.notFound && info.ageDays != null) {
+    const days = info.ageDays;
+    const v = days < 1 ? '오늘 등록' : days < 365 ? `${days}일 전 등록` : `${Math.floor(days / 365)}년 ${Math.floor((days % 365) / 30)}개월 전 등록`;
+    evidence.push({ k: '도메인 나이', v, bad: days < 90 });
+    if (days < 30) {
+      score -= 45;
+      reasons.push(`도메인을 만든 지 ${days}일밖에 되지 않았습니다. 정상 기관·은행은 새 도메인으로 문자를 보내지 않습니다.`);
+    } else if (days < 90) {
+      score -= 30;
+      reasons.push(`도메인 등록 ${days}일 — 최근에 만들어진 사이트입니다.`);
+    } else if (days < 365) {
+      score -= 12;
+      reasons.push(`도메인 등록 1년 미만(${days}일)입니다.`);
+    }
+    if (info.registrar) evidence.push({ k: '등록기관', v: info.registrar });
+  } else if (info?.notFound) {
+    score -= 25;
+    reasons.push('등록 정보가 없는 도메인입니다. 이미 폐쇄됐거나 위조된 주소일 수 있습니다.');
+    evidence.push({ k: '도메인 나이', v: '등록 정보 없음', bad: true });
+  } else {
+    score -= 5;
+    evidence.push({ k: '도메인 나이', v: '조회 불가(패턴으로 평가)', bad: false });
+  }
+
+  if (!ipLiteral && u.protocol !== 'https:') {
+    score -= 12;
+    reasons.push('HTTPS가 아닌 HTTP 주소입니다. 입력한 내용이 암호화되지 않고 전송됩니다.');
+  }
+  if (shortener) {
+    score -= 18;
+    reasons.push('단축URL입니다. 실제 목적지를 숨기므로 문자로 받은 단축링크는 열지 않는 것이 안전합니다.');
+    evidence.push({ k: '단축URL', v: '예 — 실제 주소 숨김', bad: true });
+  }
+  if (punycode) {
+    score -= 30;
+    reasons.push('푸니코드(xn--) 도메인입니다. 비슷하게 생긴 다른 문자로 유명 사이트를 흉내 낼 수 있습니다.');
+  }
+  if (suspiciousTld) {
+    score -= 20;
+    reasons.push(`스미싱에 자주 쓰이는 최상위 도메인(.${tld})입니다.`);
+  }
+  if (ipLiteral) {
+    score -= 30;
+    reasons.push('도메인이 아니라 IP 주소로 접속하는 링크입니다. 정상 서비스는 거의 쓰지 않습니다.');
+  }
+  if (u.username || raw.includes('@') && /@.*\//.test(raw)) {
+    score -= 25;
+    reasons.push('주소에 @가 들어 있습니다. @ 앞부분은 무시되고 뒤 주소로 연결되는 위장 기법입니다.');
+  }
+  if (brand) {
+    score -= 28;
+    reasons.push(`'${brand}' 이름을 넣었지만 공식 도메인이 아닙니다. 기관 사칭 가능성이 높습니다.`);
+    evidence.push({ k: '브랜드 사칭', v: `${brand} (공식 도메인 아님)`, bad: true });
+  }
+  if (cleanHost.length > 32) {
+    score -= 8;
+    reasons.push('도메인이 비정상적으로 깁니다. 눈에 띄지 않게 진짜 주소를 뒤에 붙이는 수법입니다.');
+  }
+  if (keywordHits.length) {
+    score -= Math.min(24, keywordHits.length * 6);
+    reasons.push(`문자에 스미싱 단어가 있습니다: ${keywordHits.join(', ')}`);
+  }
+
+  if (!reasons.length) {
+    reasons.push('등록된 지 오래된 도메인이고, 단축·위장·사칭 패턴이 발견되지 않았습니다.');
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  return {
+    url: u.toString(),
+    host: cleanHost,
+    domain,
+    https: u.protocol === 'https:',
+    ipLiteral,
+    shortener,
+    punycode,
+    suspiciousTld,
+    brand,
+    keywordHits,
+    domainInfo: info,
+    score,
+    level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
+    reasons,
+    evidence,
+  };
+}
+
+/** 붙여넣은 문자·링크 전체를 검사한다. */
+export async function analyzeText(input: string): Promise<TextCheck> {
+  const urls = extractUrls(input);
+  const links: LinkCheck[] = [];
+  for (const u of urls) {
+    const l = await analyzeLink(u, input);
+    if (l) links.push(l);
+  }
+  const keywords = smishingKeywords(input);
+  let score = links.length ? Math.min(...links.map((l) => l.score)) : 100;
+  if (!links.length) {
+    score -= Math.min(30, keywords.length * 8);
+    if (keywords.length >= 3) score -= 10;
+  }
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  let summary: string;
+  if (!urls.length) {
+    summary = keywords.length
+      ? '링크는 없지만 스미싱에 자주 쓰이는 단어가 있습니다. 보낸 사람을 다른 경로로 확인하세요.'
+      : '링크를 찾지 못했습니다. http:// 또는 도메인이 포함된 문자를 붙여넣어 주세요.';
+  } else if (score >= 80) {
+    summary = '뚜렷한 위험 신호가 없습니다. 그래도 링크를 누르기 전에 보낸 사람이 맞는지 확인하세요.';
+  } else if (score >= 55) {
+    summary = '주의가 필요한 링크입니다. 결제·로그인·인증번호 입력은 하지 마세요.';
+  } else {
+    summary = '위험도가 높습니다. 링크를 열지 말고 삭제하세요. 이미 눌렀다면 비밀번호를 바꾸고 2단계 인증을 켜세요.';
+  }
+
+  return {
+    links,
+    textKeywords: keywords,
+    score,
+    level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
+    summary,
+    checkedAt: Date.now(),
+  };
+}
