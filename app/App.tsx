@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -123,6 +124,11 @@ function Shell() {
 }
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    Oxanium_800ExtraBold: require('./assets/fonts/Oxanium-ExtraBold.ttf'),
+    Oxanium_600SemiBold: require('./assets/fonts/Oxanium-SemiBold.ttf'),
+  });
+
   useEffect(() => {
     configurePush();
   }, []);
@@ -136,6 +142,9 @@ export default function App() {
       }
     }
   }, []);
+
+  // 폰트를 못 읽어도 화면은 뜨게 한다(그때는 시스템 서체로 대체된다).
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <SafeAreaProvider>

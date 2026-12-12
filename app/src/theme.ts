@@ -3,7 +3,7 @@
  *
  * 밤색 바탕(#0B0D12) 위에 살짝 떠오른 카드(#131722), 얇은 보더,
  * 에메랄드(안전)·앰버(주의)·레드(위험) 세 가지 상태색만 쓴다.
- * 둥근 카드(16)와 알약(999), 시스템 산세리프 + tabular 숫자. 명조체는 쓰지 않는다.
+ * 둥근 카드(16)와 알약(999), 시스템 산세리프 본문 + 테크 산세리프(Oxanium) 숫자·워드마크. 명조체는 쓰지 않는다.
  */
 export const C = {
   bg: '#0B0D12',
@@ -49,6 +49,15 @@ export const S = {
   rule: 1,
 } as const;
 
+/**
+ * 브랜드 서체 — 테크 산세리프 Oxanium(Google Fonts).
+ * 워드마크·큰 숫자처럼 '기계적인' 자리에만 쓰고, 한글 본문은 시스템 산세리프를 그대로 둔다.
+ */
+export const FONT = {
+  tech: 'Oxanium_800ExtraBold',
+  techSemi: 'Oxanium_600SemiBold',
+} as const;
+
 export const T = {
   display: { fontSize: 27, lineHeight: 35, letterSpacing: -0.7, fontWeight: '700' as const, color: C.text },
   h1: { fontSize: 22, lineHeight: 28, letterSpacing: -0.4, fontWeight: '700' as const, color: C.text },
@@ -57,26 +66,26 @@ export const T = {
   numLg: {
     fontSize: 34,
     lineHeight: 40,
-    letterSpacing: -1,
+    letterSpacing: -0.6,
     fontWeight: '700' as const,
     color: C.text,
-    fontVariant: ['tabular-nums' as const],
+    fontFamily: FONT.tech,
   },
   num: {
     fontSize: 21,
     lineHeight: 26,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
     fontWeight: '700' as const,
     color: C.text,
-    fontVariant: ['tabular-nums' as const],
+    fontFamily: FONT.tech,
   },
   numSm: {
     fontSize: 16,
     lineHeight: 21,
-    letterSpacing: -0.2,
+    letterSpacing: 0,
     fontWeight: '700' as const,
     color: C.text,
-    fontVariant: ['tabular-nums' as const],
+    fontFamily: FONT.techSemi,
   },
   body: { fontSize: 14, lineHeight: 21, color: C.text },
   bodySm: { fontSize: 13, lineHeight: 19, color: C.textSub },

@@ -110,12 +110,27 @@ npx expo export --platform android --output-dir dist-android   # 안드로이드
 
 ```bash
 python3 scripts/shoot.py              # app/dist 를 8095 포트로 띄우고 shots/*.png 저장
+python3 scripts/shoot_brand.py        # 브랜드(심볼·워드마크·서체) 적용 화면 확인 → shots/01*_v2.png
 python3 scripts/check_apis.py         # GoPlus·RDAP·DoH 실응답 스모크 테스트
 ```
 
 - 웹 빌드에서는 네이티브 기기 점검이 **예시 값**(Galaxy S23+ · 웹 미리보기 배지)으로 표시됩니다.
   Android 실기기에서는 같은 화면이 실제 값으로 바뀝니다.
 - 웹 미리보기에서는 일부 TLD의 RDAP 응답에 CORS 헤더가 없어 "등록 정보 없음"으로 표시될 수 있습니다(앱에서는 정상 조회).
+
+### 브랜드(로고·서체)
+
+- 심볼: 흰색 + 에메랄드(`#10B981`) 육각 자물쇠 프리즘 + 열쇠구멍. 원본 벡터는 `app/assets/brand/vaultguard-mark.svg`,
+  화면에서는 `app/src/components/Brand.tsx`의 `VaultGuardMark`·`Wordmark`·`BrandLockup`이 같은 경로로 그립니다(둘 다 고칠 것).
+- 서체: 테크 산세리프 **Oxanium**(Google Fonts, OFL) 800/600 — 워드마크·점수 숫자에만 쓰고 한글 본문은 시스템 산세리프를 유지합니다.
+  폰트 파일은 `app/assets/fonts/`에 있고 `App.tsx`의 `useFonts`로 불러옵니다.
+- 앱 아이콘·적응형 아이콘·모노크롬·스플래시·파비콘은 심볼 SVG에서 생성합니다:
+
+```bash
+python3 scripts/brand_assets.py       # app/assets/{icon,android-icon-*,splash-icon,favicon}.png 재생성(4096px 렌더 후 축소)
+```
+
+---
 
 ### APK 빌드
 ```bash

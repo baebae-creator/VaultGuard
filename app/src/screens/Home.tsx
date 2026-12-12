@@ -3,7 +3,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, LEVEL, S, T, levelOf } from '../theme';
 import { Btn, Card, IconButton, LevelPill, Notice, Pill, ScoreBar, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, MonoLine, Row, ScanButton } from '../components/Controls';
-import { Icon, ShieldMark, type IconName } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
+import { BrandLockup } from '../components/Brand';
 import { analyzeDevice, deviceScanReal, scanDevice } from '../lib/device';
 import { approvalScoreOf, chainOf, scanWallet, shortAddr, type WalletReport } from '../lib/goplus';
 import { relTime } from '../lib/format';
@@ -138,10 +139,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     <ScrollView contentContainerStyle={{ paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
       <View style={styles.top}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <ShieldMark size={23} />
-            <Text style={styles.wordmark}>VAULT GUARD</Text>
-          </View>
+          <BrandLockup size={26} />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <IconButton
               name="bell"
@@ -435,7 +433,6 @@ function QuickCard({ icon, label, meta, onPress }: { icon: IconName; label: stri
 
 const styles = StyleSheet.create({
   top: { paddingHorizontal: S.screenX, paddingTop: 14 },
-  wordmark: { fontSize: 13, letterSpacing: 3.2, fontWeight: '800', color: C.text },
   heroGlow: {
     position: 'absolute',
     top: -140,

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 290 400" width="290" height="400">
+  <!-- VaultGuard 2번 시안 심볼 — 흰색+에메랄드 육각 자물쇠 프리즘 + 열쇠구멍.
+       scripts/brand_assets.py가 이 파일로 앱 아이콘·스플래시·파비콘을 만든다.
+       src/components/Brand.tsx의 경로와 같아야 한다(둘 다 고칠 것). -->
+  <path id="arch" d="M62 115L62 82A82 82 0 0 1 226 82L226 116L189.9 96A48 48 0 1 0 97.8 95.1Z" fill="#FFFFFF"/>
+  <path id="white-band" d="M134 92L137 92L137 134L37 191L37 301L100 336L101 316L136 334L137 399L0 323L0 168Z" fill="#FFFFFF"/>
+  <path id="green-band" d="M151 92L289 169L289 322L153 399L151 399L151 357L251 301L251 190L151 135Z" fill="#10B981"/>
+  <path id="white-arm" d="M101 178L118 184L142 197L99 222L99 274L85 291L76 297L71 297L63 292L62 201Z" fill="#FFFFFF"/>
+  <path id="green-hook" d="M189 179L192 180L226 200L226 291L145 338L142 338L105 318L103 314L139 295L145 296L189 271Z" fill="#10B981"/>
+  <path id="green-cap" d="M144 153L179 171L184 174L185 177L146 196L136 194L105 179L104 176Z" fill="#10B981"/>
+  <path id="keyhole" d="M132 233A13 13 0 1 1 158 233A13 13 0 1 1 132 233ZM137 245H153L156 270H134Z" fill="#FFFFFF"/>
+</svg>

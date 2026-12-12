@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { C, LEVEL, S, T, levelOf, type RiskLevel } from '../theme';
+import { C, FONT, LEVEL, S, T, levelOf, type RiskLevel } from '../theme';
 import { Icon, type IconName } from './Icon';
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -338,9 +338,22 @@ export function ScoreRing({
           ) : null}
         </G>
       </Svg>
-      <Text style={{ fontSize: size * 0.29, lineHeight: size * 0.34, fontWeight: '700', color: C.text, letterSpacing: -1.2, fontVariant: ['tabular-nums'] }}>
-        {placeholder ? '—' : Math.round(score)}
-      </Text>
+      {placeholder ? (
+        <Text style={{ fontSize: size * 0.26, lineHeight: size * 0.34, fontWeight: '700', color: C.textFaint }}>—</Text>
+      ) : (
+        <Text
+          style={{
+            fontFamily: FONT.tech,
+            fontSize: size * 0.31,
+            lineHeight: size * 0.37,
+            color: C.text,
+            letterSpacing: -0.5,
+            includeFontPadding: false,
+          }}
+        >
+          {Math.round(score)}
+        </Text>
+      )}
       <Text style={{ fontSize: size * 0.085, fontWeight: '700', color: placeholder ? C.textFaint : fg, letterSpacing: 0.4, marginTop: 1 }}>
         {placeholder ? '진단 전' : label ?? `${LEVEL[level].ko} · 100점 만점`}
       </Text>
@@ -373,7 +386,9 @@ export function ScoreBar({
     <View style={{ flex: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
         <Text style={{ fontSize: 11.5, fontWeight: '600', color: empty ? C.textFaint : C.textSub }}>{label}</Text>
-        <Text style={{ fontSize: 12.5, fontWeight: '700', color: fg, fontVariant: ['tabular-nums'] }}>{empty ? '—' : Math.round(score)}</Text>
+        <Text style={{ fontFamily: FONT.techSemi, fontSize: 13, letterSpacing: 0.2, color: fg }}>
+          {empty ? '—' : Math.round(score)}
+        </Text>
       </View>
       <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.07)', marginTop: 6, overflow: 'hidden' }}>
         <View

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { C, LEVEL, S, T } from '../theme';
+import { FONT, C, LEVEL, S, T } from '../theme';
 import { Btn, Card, Divider, IconButton, Notice, Pill, SectionTitle } from '../components/UI';
 import { Row, Toggle } from '../components/Controls';
 import { Icon } from '../components/Icon';
@@ -51,7 +51,7 @@ export function SettingsScreen({ back }: { back: () => void }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
               <Icon name="crown" size={17} color={C.amberBright} />
-              <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 1.2, color: C.amberBright }}>VAULTGUARD PRO</Text>
+              <Text style={{ fontFamily: FONT.tech, fontSize: 12, letterSpacing: 1.4, color: C.amberBright }}>VAULTGUARD PRO</Text>
             </View>
             <Pill label={pro ? '사용 중' : '무료 플랜'} tone={pro ? 'green' : 'neutral'} />
           </View>
