@@ -69,7 +69,7 @@ const CHECKSUM_KO: Record<ChecksumState, string> = {
   valid: '체크섬 일치(EIP-55)',
   invalid: '체크섬 불일치 — 오타 의심',
   'no-case': '체크섬 표기 없음',
-  native: '내장 체크섬 정상',
+  native: '주소 형식 정상',
   'bad-format': '형식 오류',
 };
 

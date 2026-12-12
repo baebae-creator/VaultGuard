@@ -156,7 +156,9 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
       if (pastedChecksum === 'no-case') {
         reasons.push('EVM 주소에 체크섬 표기(대소문자)가 없습니다. 지갑이 흔히 내보내는 형태이며 비교에는 영향이 없습니다.');
       } else if (pastedChecksum === 'native') {
-        reasons.push('주소에 포함된 내장 체크섬(Base58Check·Bech32 등)을 통과했습니다.');
+        reasons.push(
+          '주소 형식 검사를 통과했습니다. 체크섬 포함 여부는 코인마다 다릅니다(비트코인 Bech32·트론 Base58Check는 포함, 솔라나는 길이·문자 집합 검사).',
+        );
       }
     }
   }
