@@ -1,63 +1,60 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeInsets } from '../lib/insets';
 import { C, S, T } from '../theme';
-import { OFFERS, purchasePro, type PlanId } from '../lib/pro';
-import { PLANS, YEARLY_SAVE_PCT, useStore } from '../store';
+import { offers, purchasePro, type PlanId } from '../lib/pro';
+import { useT } from '../lib/i18n';
+import { yearlySavePct, useStore } from '../store';
 import { Btn, Pill } from './UI';
 import { Icon } from './Icon';
+import type { Key } from '../lib/i18n';
 
-const HEADLINE: Record<string, { kicker: string; title: string; body: string }> = {
-  wallet: {
-    kicker: '무료 지갑 1개',
-    title: '두 번째 지갑부터는 Pro입니다',
-    body: '무료 버전은 지갑 한 개만 저장해 승인을 검사합니다. Pro는 여러 지갑을 번갈아 보며 실시간으로 감시합니다.',
-  },
-  quota: {
-    kicker: '오늘 무료 횟수 사용 완료',
-    title: '스캔 한도를 다 썼습니다',
-    body: '무료 버전은 지갑 승인 하루 2회, 링크 3회, 이메일 1회입니다. Pro는 횟수 제한 없이 검사합니다.',
-  },
-  watch: {
-    kicker: '실시간 감시',
-    title: '지갑 감시·푸시는 Pro 기능입니다',
-    body: '새 승인, 무제한 승인, 악성 컨트랙트 승인이 생기면 서버가 주기적으로 확인해 폰으로 알려 드립니다.',
-  },
-  alerts: {
-    kicker: '위험 알림',
-    title: '기기·지갑 위험 알림은 Pro입니다',
-    body: '접근성 권한이 새로 켜지거나, 위험한 승인이 생기면 바로 알림을 받습니다.',
-  },
-  general: {
-    kicker: 'VaultGuard Pro',
-    title: '지갑과 폰을 한 번에 지키기',
-    body: '무제한 승인 스캔, 다중 지갑, 실시간 감시 푸시, 링크·이메일 점검 무제한.',
-  },
+const HEAD: Record<string, { kicker: Key; title: Key; body: Key }> = {
+  wallet: { kicker: 'pro.kicker.wallet', title: 'pro.title.wallet', body: 'pro.body.wallet' },
+  quota: { kicker: 'pro.kicker.quota', title: 'pro.title.quota', body: 'pro.body.quota' },
+  watch: { kicker: 'pro.kicker.watch', title: 'pro.title.watch', body: 'pro.body.watch' },
+  alerts: { kicker: 'pro.kicker.alerts', title: 'pro.title.alerts', body: 'pro.body.alerts' },
+  general: { kicker: 'pro.kicker.general', title: 'pro.title.general', body: 'pro.body.general' },
 };
 
 export function ProModal() {
-  const { proModal, closePro, setPro } = useStore();
+  const { proModal, closePro, setPro, startTrial, trialAvailable, trialDays, lang, plan: savedPlan, setPlan: savePlan } = useStore();
+  const t = useT();
   const insets = useSafeInsets();
   const { height: winH } = useWindowDimensions();
   const sheetMax = Math.max(260, winH - insets.top - 8);
-  const [plan, setPlan] = useState<PlanId>('yearly');
+  const [plan, setPlan] = useState<PlanId>(savedPlan ?? 'yearly');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const open = proModal != null;
-  const head = HEADLINE[proModal ?? 'general'] ?? HEADLINE.general;
+  const head = HEAD[proModal ?? 'general'] ?? HEAD.general;
+  const list = useMemo(() => offers(lang), [lang]);
+  const selected = list.find((o) => o.plan === plan) ?? list[1];
 
   const buy = async () => {
+    if (trialAvailable) {
+      startTrial();
+      closePro();
+      return;
+    }
     setBusy(true);
     setErr(null);
     const r = await purchasePro(plan);
     setBusy(false);
     if (r === 'purchased') {
+      savePlan(plan);
       setPro(true);
       closePro();
     } else if (r === 'failed') {
-      setErr('결제가 완료되지 않았습니다. 스토어 빌드에서는 실제 인앱결제로 연결됩니다.');
+      setErr(t('pro.failed'));
     }
   };
+
+  const cta = trialAvailable
+    ? t('pro.ctaTrial')
+    : plan === 'lifetime'
+      ? t('pro.ctaLifetime', { price: selected.label })
+      : t('pro.ctaSubscribe', { price: selected.label });
 
   return (
     <Modal transparent visible={open} animationType="fade" onRequestClose={closePro}>
@@ -69,37 +66,43 @@ export function ProModal() {
           <View style={styles.grabber} />
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} showsVerticalScrollIndicator={false}>
             <View style={styles.head}>
-              <Pill label={head.kicker} tone="green" />
-              <Text style={[T.h1, { marginTop: 12 }]}>{head.title}</Text>
-              <Text style={[T.bodySm, { marginTop: 8, lineHeight: 20 }]}>{head.body}</Text>
+              <Pill label={t(head.kicker)} tone="green" />
+              <Text style={[T.h1, { marginTop: 12 }]}>{t(head.title)}</Text>
+              <Text style={[T.bodySm, { marginTop: 8, lineHeight: 20 }]}>{t(head.body)}</Text>
+              {trialAvailable ? (
+                <View style={{ marginTop: 12, backgroundColor: C.greenBg, borderWidth: 1, borderColor: C.greenLine, borderRadius: 12, padding: 12 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: C.greenBright }}>{t('pro.trialHeadline')}</Text>
+                  <Text style={{ fontSize: 11, lineHeight: 16, color: C.textSub, marginTop: 3 }}>{t('pro.trialBody')}</Text>
+                </View>
+              ) : trialDays > 0 ? (
+                <View style={{ marginTop: 12 }}>
+                  <Pill label={t('pro.trialActive', { n: trialDays })} tone="green" icon="crown" />
+                </View>
+              ) : null}
             </View>
 
             <View style={{ paddingHorizontal: S.screenX, gap: 8 }}>
-              {OFFERS.map((o) => {
+              {list.map((o) => {
                 const on = o.plan === plan;
+                const name = o.plan === 'monthly' ? t('pro.planMonthly') : o.plan === 'yearly' ? t('pro.planYearly') : t('pro.planLifetime');
+                const a11y =
+                  o.plan === 'monthly' ? t('pro.selectMonthly') : o.plan === 'yearly' ? t('pro.selectYearly') : t('pro.selectLifetime');
                 return (
                   <Pressable
                     key={o.plan}
                     onPress={() => setPlan(o.plan)}
                     focusable={false}
-                    accessibilityLabel={o.plan === 'monthly' ? '월 구독 선택' : '연 구독 선택'}
-                    style={[
-                      styles.plan,
-                      { borderColor: on ? C.green : C.border, backgroundColor: on ? C.greenBg : C.surfaceAlt },
-                    ]}
+                    accessibilityLabel={a11y}
+                    style={[styles.plan, { borderColor: on ? C.green : C.border, backgroundColor: on ? C.greenBg : C.surfaceAlt }]}
                   >
-                    <View style={[styles.radio, on && { borderColor: C.green }]}>
-                      {on ? <View style={styles.radioDot} /> : null}
-                    </View>
+                    <View style={[styles.radio, on && { borderColor: C.green }]}>{on ? <View style={styles.radioDot} /> : null}</View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>
-                          {o.plan === 'monthly' ? '월 구독' : '연 구독'}
-                        </Text>
-                        {o.plan === 'yearly' ? <Pill label={`${YEARLY_SAVE_PCT}% 할인`} tone="green" /> : null}
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>{name}</Text>
+                        {o.plan === 'yearly' ? <Pill label={t('pro.savePct', { n: yearlySavePct(lang) })} tone="green" /> : null}
                       </View>
-                      <Text style={[T.meta, { marginTop: 4, fontSize: 11.5 }]} numberOfLines={1}>
-                        {o.perks.slice(0, 2).join(' · ')}
+                      <Text style={[T.meta, { marginTop: 4, fontSize: 11.5 }]} numberOfLines={2}>
+                        {o.perks.join(' · ')}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, fontVariant: ['tabular-nums'] }}>{o.label}</Text>
@@ -115,28 +118,22 @@ export function ProModal() {
                   closePro();
                 }}
                 style={{ padding: 12, alignItems: 'center' }}
-                accessibilityLabel="테스트용 Pro 전환"
+                accessibilityLabel={t('pro.testToggle')}
                 focusable={false}
               >
-                <Text style={{ fontSize: 11, color: C.textFaint }}>테스트용: 결제 없이 이 기기만 Pro로 전환</Text>
+                <Text style={{ fontSize: 11, color: C.textFaint, textAlign: 'center' }}>{t('pro.testToggle')}</Text>
               </Pressable>
             ) : null}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingTop: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingTop: 4, paddingHorizontal: S.screenX }}>
               <Icon name="lock" size={11} color={C.textFaint} />
-              <Text style={{ fontSize: 10, color: C.textFaint }}>스토어 계정에 청구 · 해지 전까지 자동 갱신</Text>
+              <Text style={{ fontSize: 10, color: C.textFaint }}>{t('pro.billing')}</Text>
             </View>
-            <Text style={styles.fine}>보안 정보 제공 서비스이며, 자산 손실을 보상하지 않습니다.</Text>
+            <Text style={styles.fine}>{t('pro.fine')}</Text>
           </ScrollView>
 
           <View style={{ paddingHorizontal: S.screenX, paddingTop: 10, gap: 8 }}>
-            <Btn
-              label={busy ? '결제 중…' : `${PLANS[plan].label}으로 구독`}
-              variant="green"
-              onPress={buy}
-              disabled={busy}
-              icon="crown"
-            />
-            <Btn label="닫기" variant="quiet" onPress={closePro} />
+            <Btn label={busy ? t('pro.busy') : cta} variant="green" onPress={buy} disabled={busy} icon="crown" />
+            <Btn label={t('common.close')} variant="quiet" onPress={closePro} />
           </View>
           {err ? <Text style={{ fontSize: 11.5, color: C.redBright, paddingHorizontal: S.screenX, paddingTop: 8 }}>{err}</Text> : null}
         </View>
@@ -177,5 +174,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   radioDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: C.green },
-  fine: { fontSize: 9.5, color: C.textFaint, textAlign: 'center', paddingTop: 8 },
+  fine: { fontSize: 9.5, color: C.textFaint, textAlign: 'center', paddingTop: 8, paddingHorizontal: S.screenX },
 });

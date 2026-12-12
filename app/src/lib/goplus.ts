@@ -10,6 +10,7 @@
  * 키가 필요한 유료 플랜으로 옮길 때도 키는 앱 번들에 넣지 말고 서버 프록시로 옮긴다.
  * 여기서는 무키 한도(대략 분당 수십 회)를 넘지 않도록 스캔 1회에 최대 5~6회만 호출한다.
  */
+import { translate, type Key, type Lang } from './i18n';
 import type { RiskLevel } from '../theme';
 import { getJson } from './http';
 
@@ -18,50 +19,59 @@ export type ChainId = '1' | '10' | '56' | '61' | '137' | '8453' | '42161' | '431
 export interface Chain {
   id: ChainId;
   ko: string;
+  en: string;
   short: string;
   explorer: string;
 }
 
 export const CHAINS: Chain[] = [
-  { id: '1', ko: '이더리움', short: 'ETH', explorer: 'https://etherscan.io' },
-  { id: '56', ko: 'BNB 체인', short: 'BSC', explorer: 'https://bscscan.com' },
-  { id: '137', ko: '폴리곤', short: 'POL', explorer: 'https://polygonscan.com' },
-  { id: '8453', ko: '베이스', short: 'BASE', explorer: 'https://basescan.org' },
-  { id: '42161', ko: '아비트럼', short: 'ARB', explorer: 'https://arbiscan.io' },
-  { id: '10', ko: '옵티미즘', short: 'OP', explorer: 'https://optimistic.etherscan.io' },
-  { id: '43114', ko: '아발란체', short: 'AVAX', explorer: 'https://snowtrace.io' },
-  { id: '61', ko: '이더리움클래식', short: 'ETC', explorer: 'https://etc.blockscout.com' },
+  { id: '1', ko: '이더리움', en: 'Ethereum', short: 'ETH', explorer: 'https://etherscan.io' },
+  { id: '56', ko: 'BNB 체인', en: 'BNB Chain', short: 'BSC', explorer: 'https://bscscan.com' },
+  { id: '137', ko: '폴리곤', en: 'Polygon', short: 'POL', explorer: 'https://polygonscan.com' },
+  { id: '8453', ko: '베이스', en: 'Base', short: 'BASE', explorer: 'https://basescan.org' },
+  { id: '42161', ko: '아비트럼', en: 'Arbitrum', short: 'ARB', explorer: 'https://arbiscan.io' },
+  { id: '10', ko: '옵티미즘', en: 'Optimism', short: 'OP', explorer: 'https://optimistic.etherscan.io' },
+  { id: '43114', ko: '아발란체', en: 'Avalanche', short: 'AVAX', explorer: 'https://snowtrace.io' },
+  { id: '61', ko: '이더리움클래식', en: 'Ethereum Classic', short: 'ETC', explorer: 'https://etc.blockscout.com' },
 ];
 
 export const chainOf = (id: string): Chain => CHAINS.find((c) => c.id === id) ?? CHAINS[0];
+export const chainName = (id: string, lang: Lang) => {
+  const c = chainOf(id);
+  return lang === 'ko' ? c.ko : c.en;
+};
 export const explorerAddress = (chain: string, address: string) => `${chainOf(chain).explorer}/address/${address}`;
 
 /** 공식 Revoke.cash 로 보낸다. 앱은 서명하지 않는다 — 사용자가 지갑에서 직접 회수한다. */
 export const revokeUrl = (chain: string, address: string) =>
   `https://revoke.cash/address/${address}?chainId=${chain}`;
 
-export const BEHAVIOR_KO: Record<string, string> = {
-  honeypot_related_address: '허니팟 연관 주소',
-  fake_standard_interface: '가짜 토큰 인터페이스',
-  stealing_attack: '자산 탈취 공격 이력',
-  phishing_activities: '피싱 활동',
-  blacklist_doubt: '블랙리스트 의심',
-  money_laundering: '자금세탁',
-  cybercrime: '사이버 범죄',
-  darkweb_transactions: '다크웹 거래',
-  mixer: '믹서 사용',
-  sanctioned: '제재 대상',
-  fake_kyc: '가짜 KYC',
-  financial_crime: '금융 범죄',
-  gas_abuse: '가스 어뷰징',
-  malicious_mining_activities: '악성 채굴',
-  fake_token: '가짜 토큰',
-  reinit: '재초기화 취약점',
-  contract_address: '컨트랙트 주소',
-  number_of_malicious_contracts_created: '악성 컨트랙트 배포',
-  honeypot_related: '허니팟 연관',
-  transfer_pausable: '전송 일시정지 가능',
-};
+/** GoPlus 가 돌려주는 위험 행동 코드의 표기. 사전에 없으면 코드를 읽기 좋게 편다. */
+export const BEHAVIOR_CODES = new Set([
+  'honeypot_related_address',
+  'fake_standard_interface',
+  'stealing_attack',
+  'phishing_activities',
+  'blacklist_doubt',
+  'money_laundering',
+  'cybercrime',
+  'darkweb_transactions',
+  'mixer',
+  'sanctioned',
+  'fake_kyc',
+  'financial_crime',
+  'gas_abuse',
+  'malicious_mining_activities',
+  'fake_token',
+  'reinit',
+  'contract_address',
+  'number_of_malicious_contracts_created',
+  'honeypot_related',
+  'transfer_pausable',
+]);
+
+export const behaviorLabel = (code: string, lang: Lang): string =>
+  BEHAVIOR_CODES.has(code) ? translate(lang, `gp.behavior.${code}` as Key) : code.replace(/_/g, ' ');
 
 // ---------------------------------------------------------------------------
 // 응답 타입 (필요한 필드만)
@@ -261,20 +271,25 @@ function isUnlimited(amount: string, decimals: number): boolean {
   return Number.isFinite(n) && n > 1e18;
 }
 
-function amountText(amount: string, decimals: number, unlimited: boolean): string {
-  if (unlimited) return '무제한 승인';
+function amountText(amount: string, decimals: number, unlimited: boolean, lang: Lang): string {
+  if (unlimited) return translate(lang, 'gp.amount.unlimited');
   const d = Math.max(0, Math.min(30, decimals || 0));
   const n = Number(amount) / Math.pow(10, d);
-  if (!Number.isFinite(n)) return `${amount} (원시값)`;
-  if (n >= 1e12) return `${(n / 1e12).toFixed(2)}조`;
-  if (n >= 1e8) return `${(n / 1e8).toFixed(2)}억`;
+  if (!Number.isFinite(n)) return translate(lang, 'gp.amount.raw', { amount });
+  if (lang === 'ko') {
+    if (n >= 1e12) return `${(n / 1e12).toFixed(2)}조`;
+    if (n >= 1e8) return `${(n / 1e8).toFixed(2)}억`;
+  } else {
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  }
   if (n >= 1e4) return `${Math.round(n).toLocaleString('en-US')}`;
   if (n >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   if (n === 0) return '0';
   return n.toPrecision(3);
 }
 
-function riskOfApproval(a: GpApproval, token: GpApprovalToken, decimals: number): ApprovalFinding {
+function riskOfApproval(a: GpApproval, token: GpApprovalToken, decimals: number, lang: Lang): ApprovalFinding {
   const info = a.address_info ?? {};
   const malicious = Number(info.doubt_list ?? 0) > 0 || Number(token.malicious_address ?? 0) > 0;
   const behaviors = Array.from(
@@ -289,16 +304,20 @@ function riskOfApproval(a: GpApproval, token: GpApprovalToken, decimals: number)
 
   if (malicious) {
     deduct += 34;
-    const label = behaviors.length ? behaviors.map((b) => BEHAVIOR_KO[b] ?? b).join(', ') : '악성 주소';
-    reasons.push(`승인 대상이 악성·의심 주소로 표시됨 (${label})`);
+    const label = behaviors.length
+      ? behaviors.map((b) => behaviorLabel(b, lang)).join(', ')
+      : lang === 'ko'
+        ? '악성 주소'
+        : 'malicious address';
+    reasons.push(translate(lang, 'gp.reason.malicious', { label }));
   }
   if (unlimited) {
     deduct += 13;
-    reasons.push('금액 제한 없는 무제한 승인 — 지갑의 토큰 전량을 가져갈 수 있음');
+    reasons.push(translate(lang, 'gp.reason.unlimited'));
   }
   if (!verified && !trusted) {
     deduct += 6;
-    reasons.push('소스가 검증되지 않은 컨트랙트');
+    reasons.push(translate(lang, 'gp.reason.unverified'));
   }
 
   const level: RiskLevel = deduct >= 30 ? 'danger' : deduct >= 10 ? 'warn' : 'safe';
@@ -306,12 +325,12 @@ function riskOfApproval(a: GpApproval, token: GpApprovalToken, decimals: number)
   return {
     id: `${token.token_address}-${a.approved_contract}`,
     tokenSymbol: token.token_symbol || shortAddr(token.token_address, 4),
-    tokenName: token.token_name || '이름 없는 토큰',
+    tokenName: token.token_name || translate(lang, 'gp.token.unnamed'),
     tokenAddress: token.token_address,
     spender: a.approved_contract,
     spenderName: info.contract_name || info.tag || shortAddr(a.approved_contract, 5),
     spenderTag: info.tag ?? null,
-    amountText: amountText(a.approved_amount ?? '', decimals, unlimited),
+    amountText: amountText(a.approved_amount ?? '', decimals, unlimited, lang),
     unlimited,
     level,
     deduct,
@@ -327,13 +346,13 @@ function riskOfApproval(a: GpApproval, token: GpApprovalToken, decimals: number)
 }
 
 /** 주소 평판 응답에서 켜진 항목만 뽑는다. */
-export function phishingFlags(risk: GpAddressRisk | null): string[] {
+export function phishingFlags(risk: GpAddressRisk | null, lang: Lang = 'en'): string[] {
   if (!risk) return [];
   const out: string[] = [];
   const skip = new Set(['contract_address', 'data_source', 'number_of_malicious_contracts_created']);
   for (const [k, v] of Object.entries(risk)) {
     if (skip.has(k)) continue;
-    if (v === '1') out.push(BEHAVIOR_KO[k] ?? k.replace(/_/g, ' '));
+    if (v === '1') out.push(behaviorLabel(k, lang));
   }
   return out;
 }
@@ -367,16 +386,13 @@ export async function fetchWalletApprovals(chainId: ChainId, address: string) {
   const url = `https://api.gopluslabs.io/api/v2/token_approval_security/${chainId}?addresses=${address.toLowerCase()}`;
   // 회수 후 바로 다시 스캔하는 경우가 많아 승인 목록은 10초만 재사용한다.
   const r = await getJson<GpEnvelope<GpApprovalToken[]>>(url, { cacheMs: 10000, timeout: 15000 });
-  if (!r.ok) return { ok: false as const, error: r.error };
+  if (!r.ok) return { ok: false as const, error: r.error, code: 0 };
   if (r.data.code !== 1) {
     // GoPlus 는 한도 초과를 HTTP 200 + code(4029 등)로 돌려줄 때가 있다.
     const limited = /limit|too many|frequen/i.test(r.data.message ?? '') || r.data.code === 4029;
-    return {
-      ok: false as const,
-      error: limited ? 'GoPlus 조회 한도 초과 — 1분 뒤 다시 시도하세요' : r.data.message || `조회 실패(code ${r.data.code})`,
-    };
+    return { ok: false as const, error: r.data.message || '', code: r.data.code, limited };
   }
-  return { ok: true as const, tokens: r.data.result ?? [] };
+  return { ok: true as const, tokens: r.data.result ?? [], code: 1, limited: false };
 }
 
 export async function fetchAddressRisk(chainId: ChainId, address: string) {
@@ -404,13 +420,21 @@ export async function fetchContractApproval(chainId: ChainId, contract: string) 
 }
 
 /** 지갑 스캔 한 번. 승인 목록 + 주소 평판을 함께 조회해 점수·사유를 만든다. */
-export async function scanWallet(chainId: ChainId, address: string, netId?: string): Promise<WalletReport> {
+export async function scanWallet(
+  chainId: ChainId,
+  address: string,
+  netId?: string,
+  lang: Lang = 'en',
+): Promise<WalletReport> {
   const [approvals, risk] = await Promise.all([
     fetchWalletApprovals(chainId, address),
     fetchAddressRisk(chainId, address),
   ]);
 
   if (!approvals.ok) {
+    const error = approvals.limited
+      ? translate(lang, 'gp.error.limit')
+      : translate(lang, 'gp.error.failed', { code: approvals.code || 0 });
     return {
       kind: 'wallet',
       address,
@@ -426,8 +450,8 @@ export async function scanWallet(chainId: ChainId, address: string, netId?: stri
       safeCount: 0,
       findings: [],
       phishing: risk,
-      phishingFlags: phishingFlags(risk),
-      error: approvals.error,
+      phishingFlags: phishingFlags(risk, lang),
+      error,
     };
   }
 
@@ -435,7 +459,7 @@ export async function scanWallet(chainId: ChainId, address: string, netId?: stri
   for (const t of approvals.tokens) {
     const decimals = Number(t.decimals ?? 0);
     for (const a of t.approved_list ?? []) {
-      findings.push(riskOfApproval(a, t, decimals));
+      findings.push(riskOfApproval(a, t, decimals, lang));
     }
   }
 
@@ -443,7 +467,7 @@ export async function scanWallet(chainId: ChainId, address: string, netId?: stri
   const order: Record<RiskLevel, number> = { danger: 0, warn: 1, safe: 2 };
   findings.sort((a, b) => order[a.level] - order[b.level] || (b.approvedAt ?? 0) - (a.approvedAt ?? 0));
 
-  const flags = phishingFlags(risk);
+  const flags = phishingFlags(risk, lang);
   const score = scoreFrom(findings, flags);
   return {
     kind: 'wallet',
@@ -466,7 +490,7 @@ export async function scanWallet(chainId: ChainId, address: string, netId?: stri
 }
 
 /** 토큰·컨트랙트 주소를 토큰 위험 + 승인 위험 두 관점에서 본다. */
-export async function scanContract(chainId: ChainId, address: string): Promise<ContractReport> {
+export async function scanContract(chainId: ChainId, address: string, lang: Lang = 'en'): Promise<ContractReport> {
   const [token, approval, risk] = await Promise.all([
     fetchTokenSecurity(chainId, address),
     fetchContractApproval(chainId, address),
@@ -483,31 +507,37 @@ export async function scanContract(chainId: ChainId, address: string): Promise<C
     findings.push({ label, detail, level, deduct });
     score -= deduct;
   };
+  const T = (k: Key, vars?: Record<string, string | number>) => translate(lang, k, vars);
 
   if (token) {
     isToken = true;
     name = token.token_name ?? '';
     symbol = token.token_symbol ?? '';
-    if (token.is_honeypot === '1') add('허니팟', '사고 팔 수는 있지만 되팔 수 없는 토큰입니다.', 'danger', 45);
+    if (token.is_honeypot === '1') add(T('gp.c.honeypot'), T('gp.c.honeypotDetail'), 'danger', 45);
     const buy = Number(token.buy_tax ?? 0) * 100;
     const sell = Number(token.sell_tax ?? 0) * 100;
     if (buy >= 10 || sell >= 10) {
-      add('과도한 거래 세금', `매수 ${buy.toFixed(0)}% · 매도 ${sell.toFixed(0)}% 세금이 붙습니다.`, 'danger', 25);
+      add(T('gp.c.tax'), T('gp.c.taxDetail', { buy: buy.toFixed(0), sell: sell.toFixed(0) }), 'danger', 25);
     }
-    if (token.hidden_owner === '1') add('숨은 소유자', '소유자 권한이 숨겨져 있어 언제든 조작될 수 있습니다.', 'danger', 25);
-    if (token.can_take_back_ownership === '1') add('소유권 회수 가능', '내 지갑으로 보낸 토큰을 회수할 수 있는 권한이 남아 있습니다.', 'danger', 20);
-    if (token.selfdestruct === '1') add('자기 파괴 함수', '컨트랙트가 스스로 파괴될 수 있는 함수가 있습니다.', 'danger', 20);
-    if (token.is_mintable === '1') add('무한 발행 가능', '소유자가 토큰을 계속 찍어낼 수 있습니다.', 'warn', 12);
-    if (token.is_blacklisted === '1') add('블랙리스트 기능', '소유자가 특정 지갑의 전송을 막을 수 있습니다.', 'warn', 10);
-    if (token.transfer_pausable === '1') add('전송 일시정지', '소유자가 모든 전송을 멈출 수 있습니다.', 'warn', 8);
-    if (token.trading_cooldown === '1') add('매매 쿨다운', '매매 후 일정 시간 동안 다시 거래할 수 없습니다.', 'warn', 5);
+    if (token.hidden_owner === '1') add(T('gp.c.hiddenOwner'), T('gp.c.hiddenOwnerDetail'), 'danger', 25);
+    if (token.can_take_back_ownership === '1') add(T('gp.c.reclaim'), T('gp.c.reclaimDetail'), 'danger', 20);
+    if (token.selfdestruct === '1') add(T('gp.c.selfdestruct'), T('gp.c.selfdestructDetail'), 'danger', 20);
+    if (token.is_mintable === '1') add(T('gp.c.mintable'), T('gp.c.mintableDetail'), 'warn', 12);
+    if (token.is_blacklisted === '1') add(T('gp.c.blacklist'), T('gp.c.blacklistDetail'), 'warn', 10);
+    if (token.transfer_pausable === '1') add(T('gp.c.pausable'), T('gp.c.pausableDetail'), 'warn', 8);
+    if (token.trading_cooldown === '1') add(T('gp.c.cooldown'), T('gp.c.cooldownDetail'), 'warn', 5);
     if (token.personal_slippage_modifiable === '1' || token.slippage_modifiable === '1')
-      add('슬리피지 조작 가능', '소유자가 슬리피지를 임의로 바꿀 수 있습니다.', 'warn', 8);
-    if (token.cannot_buy === '1') add('매수 불가', '일반 지갑에서 매수할 수 없는 상태입니다.', 'warn', 8);
-    if (token.is_open_source === '0') add('소스 미공개', '컨트랙트 소스가 공개되지 않아 동작을 검증할 수 없습니다.', 'warn', 10);
-    if (token.owner_change_balance === '1') add('소유자 잔액 변경', '소유자가 다른 지갑의 잔액을 바꿀 수 있습니다.', 'danger', 25);
+      add(T('gp.c.slippage'), T('gp.c.slippageDetail'), 'warn', 8);
+    if (token.cannot_buy === '1') add(T('gp.c.cannotBuy'), T('gp.c.cannotBuyDetail'), 'warn', 8);
+    if (token.is_open_source === '0') add(T('gp.c.closedSource'), T('gp.c.closedSourceDetail'), 'warn', 10);
+    if (token.owner_change_balance === '1') add(T('gp.c.ownerBalance'), T('gp.c.ownerBalanceDetail'), 'danger', 25);
     if (token.is_in_cex?.listed === '1' && findings.length === 0) {
-      add('주요 거래소 상장', `거래소 상장: ${(token.is_in_cex.cex_list ?? []).slice(0, 3).join(', ')}`, 'safe', 0);
+      add(
+        T('gp.c.listed'),
+        T('gp.c.listedDetail', { cex: (token.is_in_cex.cex_list ?? []).slice(0, 3).join(', ') }),
+        'safe',
+        0,
+      );
     }
   }
 
@@ -515,36 +545,37 @@ export async function scanContract(chainId: ChainId, address: string): Promise<C
     isToken = isToken || Number(approval.is_open_source ?? 0) === 1;
     if ((approval.malicious_behavior ?? []).length) {
       add(
-        '악성 컨트랙트 이력',
-        (approval.malicious_behavior ?? []).map((b) => BEHAVIOR_KO[b] ?? b).join(', '),
+        T('gp.c.maliciousHistory'),
+        (approval.malicious_behavior ?? []).map((b) => behaviorLabel(b, lang)).join(', '),
         'danger',
         40,
       );
     }
     const abuse = Number(approval.contract_scan?.approval_abuse ?? 0);
-    if (abuse > 0) add('승인 남용 위험', '승인 후 자산을 빼갈 수 있는 함수 패턴이 발견됐습니다.', 'danger', 30);
+    if (abuse > 0) add(T('gp.c.approvalAbuse'), T('gp.c.approvalAbuseDetail'), 'danger', 30);
     const risky = approval.risky_approval?.risk;
-    if (risky && /[1-9]/.test(risky)) add('위험한 승인 패턴', `risky_approval=${risky}`, 'warn', 15);
-    if (Number(approval.doubt_list ?? 0) > 0) add('의심 목록', 'GoPlus 의심 주소 목록에 있습니다.', 'warn', 15);
+    if (risky && /[1-9]/.test(risky)) add(T('gp.c.riskyApproval'), `risky_approval=${risky}`, 'warn', 15);
+    if (Number(approval.doubt_list ?? 0) > 0) add(T('gp.c.doubtList'), T('gp.c.doubtListDetail'), 'warn', 15);
     if (Number(approval.trust_list ?? 0) > 0 && findings.length === 0)
-      add('신뢰 목록', 'GoPlus 신뢰 목록에 등록된 컨트랙트입니다.', 'safe', 0);
+      add(T('gp.c.trusted'), T('gp.c.trustedDetail'), 'safe', 0);
     if (!approval.contract_name && !isToken) {
-      add('확인되지 않은 컨트랙트', '토큰·승인 정보가 없습니다. 주소를 다시 확인하세요.', 'warn', 10);
+      add(T('gp.c.unknown'), T('gp.c.unknownDetail'), 'warn', 10);
     }
   }
 
-  const flags = phishingFlags(risk);
+  const flags = phishingFlags(risk, lang);
   if (flags.length) score -= 45;
 
   // 주요 거래소에 상장됐거나 GoPlus 신뢰 목록에 있는 토큰은 소유자 권한(발행·정지·블랙리스트)이
   // 있어도 '사기'로 단정하지 않는다. 점수를 주의 하한으로 눌러 준다.
   const wellKnown =
     token?.is_in_cex?.listed === '1' || token?.trust_list === '1' || Number(approval?.trust_list ?? 0) > 0;
-  if (wellKnown && !findings.some((f) => f.level === 'danger' && /허니팟|탈취|자기 파괴/.test(f.label))) {
-    if (!findings.some((f) => f.label === '주요 거래소 상장 · 신뢰 목록')) {
+  const hardDanger = findings.some((f) => f.level === 'danger' && f.deduct >= 40);
+  if (wellKnown && !hardDanger) {
+    if (!findings.some((f) => f.label === T('gp.c.wellKnown'))) {
       findings.push({
-        label: '주요 거래소 상장 · 신뢰 목록',
-        detail: '여러 거래소에 상장되어 있고 GoPlus 신뢰/상장 목록에 있습니다. 위 항목은 소유자 권한이며 사기 이력과는 다릅니다.',
+        label: T('gp.c.wellKnown'),
+        detail: T('gp.c.wellKnownDetail'),
         level: 'safe',
         deduct: 0,
       });
@@ -562,11 +593,11 @@ export async function scanContract(chainId: ChainId, address: string): Promise<C
     scannedAt: Date.now(),
     score: s,
     level: s >= 80 ? 'safe' : s >= 55 ? 'warn' : 'danger',
-    name: name || approval?.contract_name || '이름 없는 컨트랙트',
+    name: name || approval?.contract_name || T('gp.contract.unnamed'),
     symbol: symbol || (approval?.tag ?? ''),
     isToken,
     findings,
     phishingFlags: flags,
-    error: !token && !approval ? '이 체인에서 컨트랙트 정보를 찾지 못했습니다.' : undefined,
+    error: !token && !approval ? T('gp.contract.notFound') : undefined,
   };
 }

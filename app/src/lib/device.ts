@@ -4,8 +4,11 @@
  *
  * 이 앱은 접근성 서비스나 화면 덮기 권한을 **요구하지 않는다.**
  * 이미 켜져 있는 권한을 읽어서 알려 주고, 끄는 일은 사용자가 설정에서 직접 한다.
+ *
+ * 진단 문구도 언어권에 맞춰 만든다(lib/i18n.tsx 의 dev.* 키).
  */
 import { Platform } from 'react-native';
+import { translate, type Lang } from './i18n';
 import type { RiskLevel } from '../theme';
 
 export interface AccessibilityService {
@@ -70,30 +73,38 @@ export interface DeviceFinding {
 }
 
 /** 원격제어·화면공유 앱 목록(공개 패키지명, Play 스토어에서 확인한 ID). 설치 여부만 확인한다. */
-export const REMOTE_APPS: { packageName: string; label: string }[] = [
-  { packageName: 'com.teamviewer.teamviewer.market.mobile', label: 'TeamViewer' },
-  { packageName: 'com.teamviewer.quicksupport.market', label: 'TeamViewer QuickSupport' },
-  { packageName: 'com.teamviewer.host.market', label: 'TeamViewer Host' },
-  { packageName: 'com.anydesk.anydeskandroid', label: 'AnyDesk' },
-  { packageName: 'com.anydesk.adcontrol.ad1', label: 'AnyDesk Add-On (ad1)' },
-  { packageName: 'com.carriez.flutter_hbb', label: 'RustDesk' },
-  { packageName: 'com.google.chromeremotedesktop', label: 'Chrome 원격 데스크톱' },
-  { packageName: 'com.microsoft.rdc.androidx', label: 'Microsoft 원격 데스크톱' },
-  { packageName: 'com.splashtop.remote.pad.v2', label: 'Splashtop' },
-  { packageName: 'com.sand.airdroid', label: 'AirDroid' },
-  { packageName: 'com.sand.airmirror', label: 'AirMirror' },
-  { packageName: 'com.apowersoft.mirror', label: 'ApowerMirror' },
-  { packageName: 'com.zoho.assist.agent', label: 'Zoho Assist' },
-  { packageName: 'it.nanosystems.Supremo', label: 'Supremo' },
-  { packageName: 'com.hoptodesk.app', label: 'HopToDesk' },
-  { packageName: 'youqu.android.todesk', label: 'ToDesk' },
-  { packageName: 'com.oray.sunlogin', label: 'Sunlogin / AweSun' },
-  { packageName: 'com.goto.resolve.customer', label: 'LogMeIn Resolve (GoTo)' },
-  { packageName: 'com.koushikdutta.vysor', label: 'Vysor' },
-  { packageName: 'com.realvnc.viewer.android', label: 'RealVNC Viewer' },
-  { packageName: 'tv.parsec.client', label: 'Parsec' },
-  { packageName: 'com.limelight', label: 'Moonlight (화면 스트리밍)' },
+export const REMOTE_APPS: { packageName: string; label: string; labelEn: string }[] = [
+  { packageName: 'com.teamviewer.teamviewer.market.mobile', label: 'TeamViewer', labelEn: 'TeamViewer' },
+  { packageName: 'com.teamviewer.quicksupport.market', label: 'TeamViewer QuickSupport', labelEn: 'TeamViewer QuickSupport' },
+  { packageName: 'com.teamviewer.host.market', label: 'TeamViewer Host', labelEn: 'TeamViewer Host' },
+  { packageName: 'com.anydesk.anydeskandroid', label: 'AnyDesk', labelEn: 'AnyDesk' },
+  { packageName: 'com.anydesk.adcontrol.ad1', label: 'AnyDesk Add-On (ad1)', labelEn: 'AnyDesk Add-On (ad1)' },
+  { packageName: 'com.carriez.flutter_hbb', label: 'RustDesk', labelEn: 'RustDesk' },
+  { packageName: 'com.google.chromeremotedesktop', label: 'Chrome 원격 데스크톱', labelEn: 'Chrome Remote Desktop' },
+  { packageName: 'com.microsoft.rdc.androidx', label: 'Microsoft 원격 데스크톱', labelEn: 'Microsoft Remote Desktop' },
+  { packageName: 'com.splashtop.remote.pad.v2', label: 'Splashtop', labelEn: 'Splashtop' },
+  { packageName: 'com.sand.airdroid', label: 'AirDroid', labelEn: 'AirDroid' },
+  { packageName: 'com.sand.airmirror', label: 'AirMirror', labelEn: 'AirMirror' },
+  { packageName: 'com.apowersoft.mirror', label: 'ApowerMirror', labelEn: 'ApowerMirror' },
+  { packageName: 'com.zoho.assist.agent', label: 'Zoho Assist', labelEn: 'Zoho Assist' },
+  { packageName: 'it.nanosystems.Supremo', label: 'Supremo', labelEn: 'Supremo' },
+  { packageName: 'com.hoptodesk.app', label: 'HopToDesk', labelEn: 'HopToDesk' },
+  { packageName: 'youqu.android.todesk', label: 'ToDesk', labelEn: 'ToDesk' },
+  { packageName: 'com.oray.sunlogin', label: 'Sunlogin / AweSun', labelEn: 'Sunlogin / AweSun' },
+  { packageName: 'com.goto.resolve.customer', label: 'LogMeIn Resolve (GoTo)', labelEn: 'LogMeIn Resolve (GoTo)' },
+  { packageName: 'com.koushikdutta.vysor', label: 'Vysor', labelEn: 'Vysor' },
+  { packageName: 'com.realvnc.viewer.android', label: 'RealVNC Viewer', labelEn: 'RealVNC Viewer' },
+  { packageName: 'tv.parsec.client', label: 'Parsec', labelEn: 'Parsec' },
+  { packageName: 'com.limelight', label: 'Moonlight (화면 스트리밍)', labelEn: 'Moonlight (screen streaming)' },
 ];
+
+/** 네이티브가 돌려주는 표시 이름(한국어 폴백)을 언어권에 맞춰 바꾼다. */
+const REMOTE_LABEL: Record<string, { ko: string; en: string }> = Object.fromEntries(
+  REMOTE_APPS.map((a) => [a.packageName, { ko: a.label, en: a.labelEn }]),
+);
+
+export const remoteLabel = (pkg: string, fallback: string, lang: Lang): string =>
+  REMOTE_LABEL[pkg]?.[lang] ?? fallback;
 
 /** 안드로이드 기본 접근성 서비스 — 켜져 있어도 정상으로 본다. */
 const SYSTEM_ACCESSIBILITY = new Set([
@@ -186,10 +197,10 @@ function demoReport(): DeviceReport {
     sdkInt: 35,
     accessibility: [
       { id: 'com.google.android.marvin.talkback/.TalkBackService', packageName: 'com.google.android.marvin.talkback', label: 'TalkBack', system: true },
-      { id: 'com.samsung.accessibility/.ui.switchaccess.SwitchAccessService', packageName: 'com.samsung.accessibility', label: '스위치 제어', system: true },
-      { id: 'com.lazyclick.autotap/.AutoTapService', packageName: 'com.lazyclick.autotap', label: '자동 탭 (Auto Tap)', system: false },
+      { id: 'com.samsung.accessibility/.ui.switchaccess.SwitchAccessService', packageName: 'com.samsung.accessibility', label: 'Switch Access', system: true },
+      { id: 'com.lazyclick.autotap/.AutoTapService', packageName: 'com.lazyclick.autotap', label: 'Auto Tap', system: false },
     ],
-    remoteApps: REMOTE_APPS.map((a) => ({ ...a, installed: false })),
+    remoteApps: REMOTE_APPS.map((a) => ({ packageName: a.packageName, label: a.label, installed: false })),
     overlayGranted: false,
     installUnknown: true,
     developerOptions: false,
@@ -205,11 +216,11 @@ function failedReport(reason: string): DeviceReport {
     platform: 'android',
     real: false,
     manufacturer: 'Android',
-    model: '기기',
+    model: 'Device',
     androidVersion: 'Android',
     sdkInt: 0,
     accessibility: [],
-    remoteApps: REMOTE_APPS.map((a) => ({ ...a, installed: false })),
+    remoteApps: REMOTE_APPS.map((a) => ({ packageName: a.packageName, label: a.label, installed: false })),
     overlayGranted: false,
     installUnknown: false,
     developerOptions: false,
@@ -221,11 +232,15 @@ function failedReport(reason: string): DeviceReport {
 }
 
 /** 기기 점검 실행. 실기기에서는 네이티브 값, 웹·iOS 에서는 예시값. */
-export async function scanDevice(): Promise<DeviceReport> {
+export async function scanDevice(lang: Lang = 'en'): Promise<DeviceReport> {
   const mod = loadNative();
   if (!mod?.scan) {
     // 안드로이드인데 모듈이 없으면(Expo Go 등) 실제 폰에 가짜 위험을 보여 주지 않는다.
-    return Platform.OS === 'android' ? failedReport('기기 점검 모듈을 불러오지 못했습니다') : demoReport();
+    return Platform.OS === 'android'
+      ? failedReport(
+          lang === 'ko' ? '기기 점검 모듈을 불러오지 못했습니다' : 'Could not load the device check module',
+        )
+      : demoReport();
   }
   try {
     const raw = await mod.scan();
@@ -240,12 +255,12 @@ export async function scanDevice(): Promise<DeviceReport> {
     }));
     const remote = raw.remoteApps?.length
       ? raw.remoteApps
-      : REMOTE_APPS.map((a) => ({ ...a, installed: false }));
+      : REMOTE_APPS.map((a) => ({ packageName: a.packageName, label: a.label, installed: false }));
     return {
       platform: 'android',
       real: true,
       manufacturer: raw.manufacturer || 'Android',
-      model: raw.model || '기기',
+      model: raw.model || 'Device',
       androidVersion: raw.androidVersion || 'Android',
       sdkInt: raw.sdkInt ?? 0,
       accessibility: list,
@@ -261,21 +276,12 @@ export async function scanDevice(): Promise<DeviceReport> {
       scannedAt: Date.now(),
     };
   } catch (e) {
-    return failedReport(e instanceof Error ? e.message : '기기 값을 읽지 못했습니다');
+    const msg = e instanceof Error ? e.message : lang === 'ko' ? '기기 값을 읽지 못했습니다' : 'Could not read device values';
+    return failedReport(msg);
   }
 }
 
-const ACTION_LABEL: Record<string, string> = {
-  accessibility: '접근성 설정 열기',
-  overlay: '화면 덮기 설정 열기',
-  settings: '개발자 설정 열기',
-  app: '앱 정보 열기',
-  install: '설치 허용 앱 설정 열기',
-};
-
-/** 원격제어 앱 안내 — '목록에 없는 변종'까지 정확히 설명한다. */
-export const REMOTE_SECTION_NOTE =
-  '대표 원격제어·화면공유 앱 22종과 대표 브라우저·메신저·파일 앱의 권한 상태를 확인합니다. 목록에 없는 사기범 전용 변종 APK는 위의 접근성 권한과 출처를 알 수 없는 앱 설치 항목에서 함께 걸러집니다.';
+const actionLabel = (kind: NonNullable<DeviceFinding['action']>, lang: Lang) => translate(lang, `dev.action.${kind}` as 'dev.action.accessibility');
 
 /**
  * 실제 보이스피싱·악성 APK 탈취에 동시에 쓰이는 조합.
@@ -288,28 +294,32 @@ export interface DangerCombo {
   keys: ('accessibility' | 'unknown' | 'remote')[];
 }
 
-export function dangerCombos(r: DeviceReport): DangerCombo {
+export function dangerCombos(r: DeviceReport, lang: Lang = 'en'): DangerCombo {
   const thirdParty = r.accessibility.filter((a) => !a.system).length;
   const remote = r.remoteApps.filter((a) => a.installed).length;
   const keys: DangerCombo['keys'] = [];
   const reasons: string[] = [];
   if (thirdParty > 0 && r.installUnknown) {
     keys.push('accessibility', 'unknown');
-    reasons.push('비시스템 접근성 서비스가 켜진 상태에서 출처를 알 수 없는 앱 설치가 허용돼 있습니다.');
+    reasons.push(translate(lang, 'dev.combo.c1'));
   }
   if (thirdParty > 0 && remote > 0) {
     if (!keys.includes('accessibility')) keys.push('accessibility');
     if (!keys.includes('remote')) keys.push('remote');
-    reasons.push('원격제어 앱이 설치돼 있고 접근성 권한까지 켜져 있습니다 — 상대가 화면을 보며 직접 조작할 수 있습니다.');
+    reasons.push(translate(lang, 'dev.combo.c2'));
   }
   if (remote > 0 && r.installUnknown) {
     if (!keys.includes('remote')) keys.push('remote');
     if (!keys.includes('unknown')) keys.push('unknown');
-    reasons.push('원격제어 앱과 출처 미상 설치가 함께 허용돼 있습니다 — 원격 연결 후 악성 APK를 설치하는 수법입니다.');
+    reasons.push(translate(lang, 'dev.combo.c3'));
   }
   return { active: reasons.length > 0, reasons, keys };
 }
-export function analyzeDevice(r: DeviceReport): {
+
+export function analyzeDevice(
+  r: DeviceReport,
+  lang: Lang = 'en',
+): {
   score: number;
   level: RiskLevel;
   findings: DeviceFinding[];
@@ -329,61 +339,72 @@ export function analyzeDevice(r: DeviceReport): {
     else if (known) deduct = 10;
     if (withOverlay && !known) deduct += 10;
     const extra = [
-      sideloaded ? '공식 스토어가 아닌 경로(문자 링크·파일)로 설치된 앱입니다 — 악성 앱의 전형적인 특징입니다.' : null,
-      a.fromStore === true ? '공식 스토어에서 설치된 앱입니다.' : null,
-      withOverlay ? '다른 앱 위에 화면을 덮어 그리는 권한까지 함께 켜져 있습니다.' : null,
+      sideloaded ? translate(lang, 'dev.acc.sideload') : null,
+      a.fromStore === true ? translate(lang, 'dev.acc.store') : null,
+      withOverlay ? translate(lang, 'dev.acc.overlay') : null,
     ].filter(Boolean);
     findings.push({
       id: `acc-${a.packageName}`,
-      title: `${sideloaded ? '출처 미상 앱이 ' : ''}접근성 권한 사용 중 · ${a.label}`,
-      detail: [
-        '접근성 권한은 화면 내용을 읽고 버튼을 대신 누를 수 있습니다. 은행·지갑 앱을 조작하는 데 악용될 수 있어, 직접 설치한 앱이 맞는지 확인하세요.',
-        ...extra,
-      ].join(' '),
+      title: translate(lang, sideloaded ? 'dev.acc.titleSideload' : 'dev.acc.title', { label: a.label }),
+      detail: [translate(lang, 'dev.acc.base'), ...extra].join(' '),
       level: known && !withOverlay ? 'warn' : 'danger',
       deduct,
       action: 'accessibility',
       packageName: a.packageName,
-      actionLabel: ACTION_LABEL.accessibility,
+      actionLabel: actionLabel('accessibility', lang),
     });
   }
 
   for (const a of installedRemote) {
     findings.push({
       id: `remote-${a.packageName}`,
-      title: `원격제어 앱 설치됨 · ${a.label}`,
-      detail:
-        '원격제어 앱은 상대방이 이 폰 화면을 보거나 조작할 수 있게 합니다. 쓰지 않는다면 삭제하고, 쓰더라도 9자리 세션 코드를 아무에게도 알려 주지 마세요.',      level: 'warn',
+      title: translate(lang, 'dev.remote.title', { label: remoteLabel(a.packageName, a.label, lang) }),
+      detail: translate(lang, 'dev.remote.detail'),
+      level: 'warn',
       deduct: 12,
       action: 'app',
       packageName: a.packageName,
-      actionLabel: ACTION_LABEL.app,
+      actionLabel: actionLabel('app', lang),
     });
   }
 
   const overlayNames = (r.overlayApps ?? []).map((a) => a.label);
   if (r.overlayGranted) {
+    const names = overlayNames.length
+      ? translate(lang, 'dev.overlay.names', {
+          names:
+            overlayNames.slice(0, 2).join(', ') +
+            (overlayNames.length > 2 ? translate(lang, 'dev.overlay.more', { n: overlayNames.length - 2 }) : ''),
+        })
+      : '';
     findings.push({
       id: 'overlay',
-      title: `화면 덮기(다른 앱 위에 표시) 허용${overlayNames.length ? ` · ${overlayNames.slice(0, 2).join(', ')}${overlayNames.length > 2 ? ` 외 ${overlayNames.length - 2}` : ''}` : ''}`,
-      detail: '다른 앱 위에 가짜 로그인 창을 띄워 비밀번호를 가로챌 수 있는 권한입니다. 쓰지 않는 앱은 꺼 두세요.',
+      title: translate(lang, 'dev.overlay.title') + names,
+      detail: translate(lang, 'dev.overlay.detail'),
       level: 'warn',
       deduct: 12,
       action: 'overlay',
-      actionLabel: ACTION_LABEL.overlay,
+      actionLabel: actionLabel('overlay', lang),
     });
   }
 
   const installNames = (r.installApps ?? []).map((a) => a.label);
   if (r.installUnknown) {
+    const names = installNames.length
+      ? translate(lang, 'dev.overlay.names', {
+          names:
+            installNames.slice(0, 2).join(', ') +
+            (installNames.length > 2 ? translate(lang, 'dev.overlay.more', { n: installNames.length - 2 }) : ''),
+        })
+      : '';
     findings.push({
       id: 'unknown',
-      title: `출처 미상 앱 설치 허용${installNames.length ? ` · ${installNames.slice(0, 2).join(', ')}${installNames.length > 2 ? ` 외 ${installNames.length - 2}` : ''}` : ''}`,
-      detail: '이 앱에서 받은 APK가 그대로 설치될 수 있습니다. 문자·메신저 링크로 악성 앱이 깔리는 가장 흔한 경로이니, 설치가 끝나면 허용을 꺼 두세요.',
+      title: translate(lang, 'dev.install.title') + names,
+      detail: translate(lang, 'dev.install.detail'),
       level: 'warn',
       deduct: 10,
       action: 'install',
-      actionLabel: ACTION_LABEL.install,
+      actionLabel: actionLabel('install', lang),
     });
   }
 
@@ -395,8 +416,8 @@ export function analyzeDevice(r: DeviceReport): {
       if (months >= 12) {
         findings.push({
           id: 'patch',
-          title: `보안 패치 ${months}개월 지남 (${r.securityPatch})`,
-          detail: '알려진 취약점이 막히지 않은 상태입니다. 설정 → 소프트웨어 업데이트에서 최신 패치를 설치하세요.',
+          title: translate(lang, 'dev.patch.title', { n: months, date: r.securityPatch }),
+          detail: translate(lang, 'dev.patch.detail'),
           level: 'warn',
           deduct: 8,
         });
@@ -407,20 +428,20 @@ export function analyzeDevice(r: DeviceReport): {
   if (r.developerOptions) {
     findings.push({
       id: 'dev',
-      title: '개발자 옵션 켜짐',
-      detail: 'USB 디버깅과 함께 켜 두면 연결된 컴퓨터가 폰을 제어할 수 있습니다. 필요할 때만 켜세요.',
+      title: translate(lang, 'dev.dev.title'),
+      detail: translate(lang, 'dev.dev.detail'),
       level: r.adbEnabled ? 'danger' : 'warn',
       deduct: r.adbEnabled ? 20 : 8,
       action: 'settings',
-      actionLabel: ACTION_LABEL.settings,
+      actionLabel: actionLabel('settings', lang),
     });
   }
 
   if (!r.screenLock) {
     findings.push({
       id: 'lock',
-      title: '화면 잠금이 설정되지 않음',
-      detail: '분실 시 저장된 지갑 주소·메일·인증 앱을 그대로 볼 수 있습니다. PIN이나 생체 잠금을 설정하세요.',
+      title: translate(lang, 'dev.lock.title'),
+      detail: translate(lang, 'dev.lock.detail'),
       level: 'danger',
       deduct: 25,
     });

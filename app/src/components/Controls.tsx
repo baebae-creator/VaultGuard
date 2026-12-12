@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { C, S, T } from '../theme';
+import { useLang, useT } from '../lib/i18n';
 import { CHAINS, type ChainId } from '../lib/goplus';
 import { Icon, type IconName } from './Icon';
 
@@ -104,6 +105,8 @@ export function ChainChips({
   onChange: (id: ChainId) => void;
   compact?: boolean;
 }) {
+  const t = useT();
+  const lang = useLang();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {CHAINS.map((c) => {
@@ -113,7 +116,7 @@ export function ChainChips({
             key={c.id}
             onPress={() => onChange(c.id)}
             focusable={false}
-            accessibilityLabel={`체인: ${c.ko}`}
+            accessibilityLabel={t('net.chainA11y', { name: lang === 'ko' ? c.ko : c.en })}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -128,7 +131,7 @@ export function ChainChips({
           >
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? C.greenBright : C.textFaint }} />
             <Text style={{ fontSize: compact ? 11 : 12, fontWeight: on ? '700' : '600', color: on ? C.text : C.textSub }}>
-              {c.ko}
+              {lang === 'ko' ? c.ko : c.en}
             </Text>
           </Pressable>
         );
@@ -219,6 +222,7 @@ export function ScanButton({
   disabled?: boolean;
   icon?: IconName;
 }) {
+  const t = useT();
   // 비활성일 때도 글씨가 또렷하게 읽히도록 투명도 대신 색을 직접 바꿔 쓴다.
   const inactive = disabled && !busy;
   const bg = busy ? C.surfaceHi : inactive ? C.surfaceAlt : C.green;
@@ -249,7 +253,7 @@ export function ScanButton({
       {/* 글씨가 버튼 폭보다 길면 좌우로 삐져나가 잘렸다 — 폭을 줄이고 말줄임으로 넘긴다. */}
       <View style={{ flexShrink: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '800', color: fg, letterSpacing: -0.2, textAlign: 'center' }}>
-          {busy ? '확인 중…' : label}
+          {busy ? t('common.checking') : label}
         </Text>
         {sub ? (
           <Text numberOfLines={2} style={{ fontSize: 10, color: subFg, marginTop: 1, textAlign: 'center' }}>

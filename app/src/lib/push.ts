@@ -15,6 +15,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { SUPABASE_ANON, SUPABASE_URL, backendConfigured } from './config';
+import { translate, type Lang } from './i18n';
 
 export interface WatchWallet {
   address: string;
@@ -81,7 +82,7 @@ export async function ensurePushToken(interactive = false): Promise<string | nul
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('vaultguard-alerts', {
-        name: '지갑·기기 위험 알림',
+        name: 'VaultGuard alerts',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 220, 120, 220],
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
@@ -196,18 +197,18 @@ export async function removeWatch(): Promise<void> {
   }
 }
 
-export function pushStateLabel(state: PushState | null): string {
-  if (!state) return '확인 중…';
+export function pushStateLabel(state: PushState | null, lang: Lang = 'en'): string {
+  if (!state) return translate(lang, 'push.checking');
   switch (state.kind) {
     case 'synced':
-      return '이 기기 감시 등록됨';
+      return translate(lang, 'push.synced');
     case 'unsupported':
-      return '웹에서는 푸시를 받지 않습니다';
+      return translate(lang, 'push.web');
     case 'local':
-      if (state.reason === 'denied') return '알림 권한이 꺼져 있습니다';
-      if (state.reason === 'no-token') return '푸시 토큰을 받지 못했습니다 (EAS 연결 필요)';
-      return '이 기기에만 저장됨 (서버 미연결)';
+      if (state.reason === 'denied') return translate(lang, 'push.denied');
+      if (state.reason === 'no-token') return translate(lang, 'push.noToken');
+      return translate(lang, 'push.localOnly');
     case 'error':
-      return '서버 동기화 실패';
+      return translate(lang, 'push.failed');
   }
 }

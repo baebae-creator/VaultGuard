@@ -4,41 +4,55 @@
  * MVP 에서는 스토어 빌드가 없으므로 로컬 모의 구매로 동작하고 Pro 상태는 기기에 저장된다.
  * 실제 출시 때 바꿀 곳은 두 곳뿐이다.
  *  1) `purchasePro` / `restorePro` 안에서 RevenueCat SDK 로 교체
- *     - 상품 ID: vg.pro.monthly (월 2,900원) / vg.pro.yearly (연 24,000원)
+ *     - 상품 ID: vg.pro.monthly / vg.pro.yearly / vg.pro.lifetime
  *     - 구독 그룹: vaultguard_pro
- *  2) Play Console 에 위 상품 등록 + 영수증 검증(서버 또는 RevenueCat)
+ *  2) Play Console·App Store Connect 에 위 상품 등록 + 영수증 검증(서버 또는 RevenueCat)
  *
  * 화면은 이 모듈의 결과만 보고 동작하므로 UI 는 그대로 쓸 수 있다.
  */
-import { PLANS, YEARLY_PER_MONTH } from '../store';
+import { translate, type Lang } from './i18n';
+import { PLANS, planPerMonth, planPrice, type PlanId } from '../store';
 
 export type PurchaseResult = 'purchased' | 'cancelled' | 'failed';
-export type PlanId = keyof typeof PLANS;
+export type { PlanId };
 
 export interface Offer {
   plan: PlanId;
   productId: string;
+  /** 통화 단위 그대로의 숫자(달러 또는 원) */
   price: number;
+  /** 화면에 그대로 쓰는 가격 문자열 */
   label: string;
   perks: string[];
 }
 
-export const OFFERS: Offer[] = [
-  {
-    plan: 'monthly',
-    productId: PLANS.monthly.id,
-    price: PLANS.monthly.price,
-    label: PLANS.monthly.label,
-    perks: ['지갑 승인 스캔 무제한', '다중 지갑 · 실시간 감시', '링크·이메일 점검 무제한', '위험 승인 즉시 푸시'],
-  },
-  {
-    plan: 'yearly',
-    productId: PLANS.yearly.id,
-    price: PLANS.yearly.price,
-    label: PLANS.yearly.label,
-    perks: [`월 ${YEARLY_PER_MONTH.toLocaleString('en-US')}원꼴`, '모든 Pro 기능 1년'],
-  },
-];
+/** 언어권에 맞는 요금제 목록. 영어는 달러, 한국어는 원. */
+export function offers(lang: Lang): Offer[] {
+  const price = (p: PlanId) => planPrice(lang, p);
+  return [
+    {
+      plan: 'monthly',
+      productId: PLANS.monthly.id,
+      price: lang === 'ko' ? PLANS.monthly.krw : PLANS.monthly.usd,
+      label: price('monthly'),
+      perks: [translate(lang, 'pro.perksMonthly', { price: price('monthly') })],
+    },
+    {
+      plan: 'yearly',
+      productId: PLANS.yearly.id,
+      price: lang === 'ko' ? PLANS.yearly.krw : PLANS.yearly.usd,
+      label: price('yearly'),
+      perks: [translate(lang, 'pro.perksYearly', { per: planPerMonth(lang, 'yearly') })],
+    },
+    {
+      plan: 'lifetime',
+      productId: PLANS.lifetime.id,
+      price: lang === 'ko' ? PLANS.lifetime.krw : PLANS.lifetime.usd,
+      label: price('lifetime'),
+      perks: [translate(lang, 'pro.perksLifetime')],
+    },
+  ];
+}
 
 export async function purchasePro(plan: PlanId): Promise<PurchaseResult> {
   if (__DEV__) {

@@ -1,17 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { C, LEVEL, S, T } from '../theme';
+import { C, LEVEL, S, T, levelLabel } from '../theme';
 import { Btn, Card, Notice, Pill, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, Row, ScanButton } from '../components/Controls';
 import { Icon, type IconName } from '../components/Icon';
-import { analyzeDevice, dangerCombos, deviceScanReal, openDeviceSetting, REMOTE_APPS, REMOTE_SECTION_NOTE, scanDevice } from '../lib/device';
+import {
+  analyzeDevice,
+  dangerCombos,
+  deviceScanReal,
+  openDeviceSetting,
+  remoteLabel,
+  REMOTE_APPS,
+  scanDevice,
+} from '../lib/device';
 import { DangerBanner } from '../components/Emergency';
 import { relTime } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { useStore } from '../store';
 import type { Route } from '../nav';
 
 export function DeviceScreen({ go }: { go: (r: Route) => void }) {
-  const { device, setDevice, logHistory } = useStore();
+  const { device, setDevice, logHistory, lang } = useStore();
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [showAllApps, setShowAllApps] = useState(false);
 
@@ -21,11 +31,11 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active' && awaitingReturn.current) {
         awaitingReturn.current = false;
-        void scanDevice().then(setDevice);
+        void scanDevice(lang).then(setDevice);
       }
     });
     return () => sub.remove();
-  }, [setDevice]);
+  }, [setDevice, lang]);
 
   const openSetting = (kind: Parameters<typeof openDeviceSetting>[0], pkg?: string) => {
     if (openDeviceSetting(kind, pkg)) awaitingReturn.current = true;
@@ -33,19 +43,19 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
 
   const run = async () => {
     setBusy(true);
-    const d = await scanDevice();
+    const d = await scanDevice(lang);
     setDevice(d);
     if (d.error) {
       setTimeout(() => setBusy(false), 300);
       return;
     }
-    const a = analyzeDevice(d);
+    const a = analyzeDevice(d, lang);
     logHistory({
       kind: 'device',
-      title: '기기 보안 점검',
+      title: t('device.historyTitle'),
       score: a.score,
       level: a.level,
-      note: `${d.model} · 항목 ${a.findings.length}`,
+      note: t('device.historyNote', { model: d.model, n: a.findings.length }),
     });
     setTimeout(() => setBusy(false), 650);
   };
@@ -55,8 +65,8 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const analysis = useMemo(() => (device ? analyzeDevice(device) : null), [device]);
-  const combo = useMemo(() => (device ? dangerCombos(device) : null), [device]);
+  const analysis = useMemo(() => (device ? analyzeDevice(device, lang) : null), [device, lang]);
+  const combo = useMemo(() => (device ? dangerCombos(device, lang) : null), [device, lang]);
   const real = device?.real ?? false;
 
   return (
@@ -74,12 +84,12 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
       ) : null}
       <View style={styles.top}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-          <View>
-            <Text style={[T.micro]}>기기 점검</Text>
-            <Text style={[T.display, { marginTop: 6 }]}>원격제어 · 접근성</Text>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={[T.micro]}>{t('device.kicker')}</Text>
+            <Text style={[T.display, { marginTop: 6 }]}>{t('device.title')}</Text>
           </View>
           <Pill
-            label={real ? '실기기 실측' : device?.error ? '측정 실패' : '웹 미리보기'}
+            label={real ? t('device.real') : device?.error ? t('device.failed') : t('device.preview')}
             tone={real ? 'green' : device?.error ? 'red' : 'amber'}
             icon={real ? 'check' : device?.error ? 'alert' : 'eye'}
           />
@@ -94,15 +104,15 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
             </View>
             <View>
               <Text style={{ fontSize: 14, fontWeight: '700', color: C.text }}>
-                {device ? `${device.manufacturer} ${device.model}` : '기기 확인 중'}
+                {device ? `${device.manufacturer} ${device.model}` : t('device.checking')}
               </Text>
               <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 2 }}>
                 {device ? `${device.androidVersion}${device.sdkInt ? ` · SDK ${device.sdkInt}` : ''}` : '—'}
-                {device ? ` · ${relTime(device.scannedAt)}` : ''}
+                {device ? ` · ${relTime(device.scannedAt, lang)}` : ''}
               </Text>
             </View>
           </View>
-          <Btn label="다시" small variant="outline" icon="refresh" onPress={run} disabled={busy} />
+          <Btn label={t('device.again')} small variant="outline" icon="refresh" onPress={run} disabled={busy} />
         </View>
 
         <View style={{ alignItems: 'center', marginTop: 14 }}>
@@ -111,14 +121,23 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
             size={140}
             stroke={10}
             placeholder={!analysis}
-            label={analysis ? `${LEVEL[analysis.level].ko} · 기기 점수` : undefined}
+            label={analysis ? t('device.scoreLabel', { level: levelLabel(lang, analysis.level) }) : undefined}
+            caption={analysis ? t('device.scoreCaption') : undefined}
           />
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-          <Stat value={device?.accessibility.length ?? 0} label="접근성 서비스" warn={(analysis?.stats.thirdPartyAccessibility ?? 0) > 0} />
-          <Stat value={analysis?.stats.installedRemote ?? 0} label="원격제어 앱" warn={(analysis?.stats.installedRemote ?? 0) > 0} />
-          <Stat value={analysis?.findings.filter((f) => f.level === 'danger').length ?? 0} label="고위험 항목" warn={!!analysis?.findings.some((f) => f.level === 'danger')} />
+          <Stat
+            value={device?.accessibility.length ?? 0}
+            label={t('device.statAccessibility')}
+            warn={(analysis?.stats.thirdPartyAccessibility ?? 0) > 0}
+          />
+          <Stat value={analysis?.stats.installedRemote ?? 0} label={t('device.statRemote')} warn={(analysis?.stats.installedRemote ?? 0) > 0} />
+          <Stat
+            value={analysis?.findings.filter((f) => f.level === 'danger').length ?? 0}
+            label={t('device.statHighRisk')}
+            warn={!!analysis?.findings.some((f) => f.level === 'danger')}
+          />
         </View>
       </Card>
 
@@ -127,23 +146,18 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
           <Notice
             icon="alert"
             tone="amber"
-            title="기기 값을 읽지 못했습니다"
-            body={`${device.error}. '다시'를 눌러 재시도하세요. 계속 실패하면 최신 APK로 다시 설치해 주세요.`}
+            title={t('device.errorTitle')}
+            body={t('device.errorBody', { error: device.error })}
           />
         </View>
       ) : !real ? (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
-          <Notice
-            icon="info"
-            tone="amber"
-            title="웹 미리보기용 예시입니다"
-            body="Galaxy S23+의 예시 값을 보여 주고 있습니다. Android 실기기에 설치하면 설치된 원격제어 앱·켜진 접근성 서비스·시스템 설정을 실제로 읽어 표시합니다."
-          />
+          <Notice icon="info" tone="amber" title={t('device.demoTitle')} body={t('device.demoBody')} />
         </View>
       ) : null}
 
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label={analysis?.findings.length ? `발견된 항목 ${analysis.findings.length}` : '발견된 위험 없음'} />
+        <SectionTitle label={analysis?.findings.length ? t('device.findings', { n: analysis.findings.length }) : t('device.noFindings')} />
       </View>
       <View style={{ paddingHorizontal: S.screenX, gap: 8 }}>
         {analysis?.findings.length ? (
@@ -158,12 +172,16 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
                 <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: C.text }} numberOfLines={2}>
                   {f.title}
                 </Text>
-                <Pill label={f.level === 'danger' ? '위험' : f.level === 'warn' ? '주의' : '안전'} tone={f.level === 'danger' ? 'red' : f.level === 'warn' ? 'amber' : 'green'} size="xs" />
+                <Pill
+                  label={levelLabel(lang, f.level)}
+                  tone={f.level === 'danger' ? 'red' : f.level === 'warn' ? 'amber' : 'green'}
+                  size="xs"
+                />
               </View>
               <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 7 }}>{f.detail}</Text>
               {f.action ? (
                 <Btn
-                  label={real ? (f.actionLabel ?? '설정 열기') : '기기에서 열 수 있음'}
+                  label={real ? (f.actionLabel ?? t('device.openSettings')) : t('device.actionOpen')}
                   small
                   variant="outline"
                   icon="external"
@@ -176,14 +194,18 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
           ))
         ) : (
           <Card pad={16}>
-            <Row icon="shieldCheck" title="조치할 항목이 없습니다" sub="접근성 서비스·원격제어 앱·시스템 노출이 모두 기본값입니다." tone={C.greenBright} />
+            <Row icon="shieldCheck" title={t('device.noFindingsTitle')} sub={t('device.noFindingsBody')} tone={C.greenBright} />
           </Card>
         )}
       </View>
 
       {/* 접근성 */}
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label={`접근성 서비스 ${device?.accessibility.length ?? 0}개 켜짐`} right="설정 열기" onRight={() => real && openSetting('accessibility')} />
+        <SectionTitle
+          label={t('device.accessibilityOn', { n: device?.accessibility.length ?? 0 })}
+          right={t('device.openSettings')}
+          onRight={() => real && openSetting('accessibility')}
+        />
       </View>
       <View style={{ paddingHorizontal: S.screenX }}>
         <Card pad={4}>
@@ -193,11 +215,11 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
               <Row
                 icon={a.system ? 'check' : 'alert'}
                 title={a.label}
-                sub={`${a.packageName}${a.system ? '' : a.fromStore === true ? ' · 스토어 설치' : a.fromStore === false ? ' · 직접 설치(출처 미상)' : ''}${a.overlay ? ' · 화면 덮기 허용' : ''}`}
+                sub={`${a.packageName}${a.system ? '' : a.fromStore === true ? t('device.storeInstall') : a.fromStore === false ? t('device.sideloaded') : ''}${a.overlay ? t('device.overlayAllowed') : ''}`}
                 tone={a.system ? C.textSub : C.redBright}
                 right={
                   <Pill
-                    label={a.system ? '시스템' : a.fromStore === false ? '출처 미상' : '확인 필요'}
+                    label={a.system ? t('device.badgeSystem') : a.fromStore === false ? t('device.badgeUnknown') : t('device.badgeCheck')}
                     tone={a.system ? 'neutral' : 'red'}
                     size="xs"
                   />
@@ -207,20 +229,18 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
           ))}
           {!device?.accessibility.length ? (
             <View style={{ padding: 14 }}>
-              <Text style={{ fontSize: 11.5, color: C.textFaint }}>켜져 있는 접근성 서비스가 없습니다.</Text>
+              <Text style={{ fontSize: 11.5, color: C.textFaint }}>{t('device.noneAccessibility')}</Text>
             </View>
           ) : null}
         </Card>
-        <Text style={{ fontSize: 10, lineHeight: 15, color: C.textFaint, marginTop: 8 }}>
-          접근성 권한은 화면 읽기·대신 누르기를 할 수 있습니다. 직접 켠 적 없는 앱이 보이면 즉시 끄고 삭제하세요.
-        </Text>
+        <Text style={{ fontSize: 10, lineHeight: 15, color: C.textFaint, marginTop: 8 }}>{t('device.accessibilityNote')}</Text>
       </View>
 
       {/* 원격제어 */}
       <View style={{ paddingHorizontal: S.screenX }}>
         <SectionTitle
-          label={`원격제어·화면공유 앱 ${REMOTE_APPS.length}종 확인`}
-          right={showAllApps ? '설치된 것만' : '전체 목록'}
+          label={t('device.remoteTitle', { n: REMOTE_APPS.length })}
+          right={showAllApps ? t('device.showInstalled') : t('device.showAll')}
           onRight={() => setShowAllApps((v) => !v)}
         />
       </View>
@@ -233,19 +253,22 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
                 {i ? <View style={{ height: 1, backgroundColor: C.border, marginHorizontal: 12 }} /> : null}
                 <Row
                   icon={a.installed ? 'alert' : 'check'}
-                  title={a.label}
-                  sub={a.installed ? `설치됨${a.versionName ? ` · v${a.versionName}` : ''}` : '설치되지 않음'}
+                  title={remoteLabel(a.packageName, a.label, lang)}
+                  sub={
+                    a.installed
+                      ? t('device.installed', { ver: a.versionName ? ` · v${a.versionName}` : '' })
+                      : t('device.notInstalled')
+                  }
                   tone={a.installed ? C.amberBright : C.textFaint}
                   right={
                     a.installed && real ? (
-                      <Btn
-                        label="앱 정보"
-                        small
-                        variant="outline"
-                        onPress={() => openSetting('app', a.packageName)}
-                      />
+                      <Btn label={t('device.appInfo')} small variant="outline" onPress={() => openSetting('app', a.packageName)} />
                     ) : (
-                      <Pill label={a.installed ? '설치됨' : '없음'} tone={a.installed ? 'amber' : 'neutral'} size="xs" />
+                      <Pill
+                        label={a.installed ? t('device.installedBadge') : t('device.noneBadge')}
+                        tone={a.installed ? 'amber' : 'neutral'}
+                        size="xs"
+                      />
                     )
                   }
                 />
@@ -253,41 +276,32 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
             ))}
           {!device?.remoteApps.some((a) => a.installed) && !showAllApps ? (
             <View style={{ padding: 14 }}>
-              <Text style={{ fontSize: 11.5, color: C.textFaint }}>설치된 원격제어 앱이 없습니다.</Text>
+              <Text style={{ fontSize: 11.5, color: C.textFaint }}>{t('device.noneRemote')}</Text>
             </View>
           ) : null}
         </Card>
-        <Text style={{ fontSize: 10, lineHeight: 15, color: C.textFaint, marginTop: 8 }}>
-          {REMOTE_SECTION_NOTE}
-        </Text>
+        <Text style={{ fontSize: 10, lineHeight: 15, color: C.textFaint, marginTop: 8 }}>{t('dev.remoteNote')}</Text>
       </View>
 
       {/* 시스템 노출 */}
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label="시스템 노출" />
+        <SectionTitle label={t('device.systemTitle')} />
       </View>
       <View style={{ paddingHorizontal: S.screenX }}>
         <Card pad={4}>
-          <ExposureRow label="화면 덮기(다른 앱 위에 표시)" on={device?.overlayGranted} />
-          <ExposureRow label="출처를 알 수 없는 앱 설치" on={device?.installUnknown} />
-          <ExposureRow label="개발자 옵션" on={device?.developerOptions} />
-          <ExposureRow label="USB 디버깅" on={device?.adbEnabled} />
-          <ExposureRow label="화면 잠금 설정" on={device?.screenLock} good />
+          <ExposureRow label={t('device.expoOverlay')} on={device?.overlayGranted} />
+          <ExposureRow label={t('device.expoInstall')} on={device?.installUnknown} />
+          <ExposureRow label={t('device.expoDev')} on={device?.developerOptions} />
+          <ExposureRow label={t('device.expoAdb')} on={device?.adbEnabled} />
+          <ExposureRow label={t('device.expoLock')} on={device?.screenLock} good />
         </Card>
       </View>
 
       <View style={{ paddingHorizontal: S.screenX, marginTop: 14, gap: 8 }}>
-        <Notice
-          icon="lock"
-          title="이 앱은 고위험 권한을 요구하지 않습니다"
-          body="VaultGuard 자체는 접근성 서비스(BIND_ACCESSIBILITY_SERVICE)나 화면 덮기(SYSTEM_ALERT_WINDOW) 권한을 선언하지 않습니다. 이미 켜진 권한을 읽어 알려 주고, 끄는 일은 사용자가 설정에서 직접 합니다."
-        />
+        <Notice icon="lock" title={t('device.noticeTitle')} body={t('device.noticeBody')} />
       </View>
 
-      <Text style={styles.disclaimer}>
-        기기 점검은 기기 안에서만 실행되며 결과가 서버로 전송되지 않습니다. 웹 미리보기·iOS에서는 예시 값을
-        보여 줍니다.
-      </Text>
+      <Text style={styles.disclaimer}>{t('device.footer')}</Text>
     </ScrollView>
   );
 }
@@ -308,19 +322,22 @@ function Stat({ value, label, warn }: { value: number; label: string; warn?: boo
       <Text style={{ fontSize: 18, fontWeight: '700', color: warn && value > 0 ? C.amberBright : C.text, fontVariant: ['tabular-nums'] }}>
         {value}
       </Text>
-      <Text style={{ fontSize: 9.5, color: C.textFaint, marginTop: 2 }}>{label}</Text>
+      <Text style={{ fontSize: 9.5, color: C.textFaint, marginTop: 2, textAlign: 'center' }} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   );
 }
 
 function ExposureRow({ label, on, good }: { label: string; on?: boolean; good?: boolean }) {
+  const t = useT();
   const bad = good ? !on : !!on;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 11, paddingHorizontal: 12 }}>
       <Dot color={bad ? C.amberBright : C.greenBright} />
       <Text style={{ flex: 1, fontSize: 12.5, color: C.textSub }}>{label}</Text>
       <Pill
-        label={on ? (good ? '설정됨' : '허용') : good ? '꺼짐' : '해제됨'}
+        label={on ? (good ? t('device.set') : t('device.allowed')) : good ? t('device.off') : t('device.blocked')}
         tone={bad ? 'amber' : 'green'}
         size="xs"
       />

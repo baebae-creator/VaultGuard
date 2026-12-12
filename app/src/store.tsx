@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WalletReport } from './lib/goplus';
 import type { DeviceReport } from './lib/device';
+import { detectLang, LangProvider, type Lang } from './lib/i18n';
 import {
   pushStateLabel,
   removeWatch,
@@ -16,13 +17,31 @@ import type { RiskLevel } from './theme';
 export const FREE_WALLETS = 1;
 export const FREE_SCANS: Record<ScanKind, number> = { wallet: 2, link: 3, email: 1 };
 
-export const PLANS = {
-  monthly: { id: 'vg.pro.monthly', price: 2900, label: '월 2,900원' },
-  yearly: { id: 'vg.pro.yearly', price: 24000, label: '연 24,000원' },
-} as const;
+/** 무료 체험 기간. 가격은 언어권별로 다르다(미국 달러 / 원화). */
+export const TRIAL_DAYS = 7;
+const DAY_MS = 86400000;
 
-export const YEARLY_PER_MONTH = Math.round(PLANS.yearly.price / 12);
-export const YEARLY_SAVE_PCT = Math.round((1 - PLANS.yearly.price / (PLANS.monthly.price * 12)) * 100);
+export type PlanId = 'monthly' | 'yearly' | 'lifetime';
+
+export const PLANS: Record<PlanId, { id: string; usd: number; krw: number }> = {
+  monthly: { id: 'vg.pro.monthly', usd: 4.99, krw: 6900 },
+  yearly: { id: 'vg.pro.yearly', usd: 29.99, krw: 39000 },
+  lifetime: { id: 'vg.pro.lifetime', usd: 59.99, krw: 79000 },
+};
+
+/** '$4.99' / '₩6,900' */
+export const planPrice = (lang: Lang, plan: PlanId): string =>
+  lang === 'ko' ? `₩${PLANS[plan].krw.toLocaleString('en-US')}` : `$${PLANS[plan].usd.toFixed(2)}`;
+
+/** 연 구독을 월 단위로 환산한 값. */
+export const planPerMonth = (lang: Lang, plan: PlanId): string =>
+  lang === 'ko'
+    ? `₩${Math.round(PLANS[plan].krw / 12).toLocaleString('en-US')}`
+    : `$${(PLANS[plan].usd / 12).toFixed(2)}`;
+
+/** 연 구독 할인율(월 구독 12개월 대비). 미국 50%, 한국 53%가 나온다. */
+export const yearlySavePct = (lang: Lang): number =>
+  Math.round((1 - PLANS.yearly[lang === 'ko' ? 'krw' : 'usd'] / (PLANS.monthly[lang === 'ko' ? 'krw' : 'usd'] * 12)) * 100);
 
 export type ScanKind = 'wallet' | 'link' | 'email';
 export type ProReason = 'wallet' | 'quota' | 'watch' | 'alerts' | 'general';
@@ -54,6 +73,14 @@ interface Quota {
 
 interface Persisted {
   pro: boolean;
+  /** 사용자가 고른 언어. null 이면 기기 언어를 따른다. */
+  lang: Lang | null;
+  /** 첫 실행 온보딩을 봤는가 */
+  onboarded: boolean;
+  /** 무료 체험을 시작한 시각(ms). null 이면 아직 시작하지 않았다. */
+  trialStartedAt: number | null;
+  /** 마지막으로 고른 요금제 */
+  plan: PlanId | null;
   wallets: SavedWallet[];
   selected: { address: string; chainId: string } | null;
   device: DeviceReport | null;
@@ -68,6 +95,10 @@ interface Persisted {
 
 const DEFAULT: Persisted = {
   pro: false,
+  lang: null,
+  onboarded: false,
+  trialStartedAt: null,
+  plan: null,
   wallets: [],
   selected: null,
   device: null,
@@ -82,6 +113,16 @@ const DEFAULT: Persisted = {
 
 const KEY = 'vaultguard.v1';
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** 기기 언어를 한 번만 감지해 기본값으로 쓴다. */
+const DEVICE_LANG: Lang = detectLang();
+
+/** 남은 무료 체험 일수(올림). 체험 중이 아니면 0. */
+export const trialDaysLeft = (startedAt: number | null): number => {
+  if (!startedAt) return 0;
+  const left = TRIAL_DAYS - (Date.now() - startedAt) / DAY_MS;
+  return left > 0 ? Math.ceil(left) : 0;
+};
 
 /** v1 초기 빌드는 EVM 체인 숫자('1','56'…)를 저장했다. 네트워크 키로 옮긴다. */
 const LEGACY_CHAINS: Record<string, string> = {
@@ -100,13 +141,25 @@ const LEGACY_CHAINS: Record<string, string> = {
 const migrateChain = (id: string) => LEGACY_CHAINS[id] ?? id;
 
 interface Store extends Persisted {
+  /** 실제 언어(사용자가 고른 값이 없으면 기기 언어). */
+  lang: Lang;
   ready: boolean;
+  /** 결제했거나 무료 체험 중이면 true */
+  pro: boolean;
+  trialDays: number;
+  trialAvailable: boolean;
   pushState: PushState | null;
   pushLabel: string;
   proModal: ProReason | null;
   walletLimit: number;
   scansLeft: (k: ScanKind) => number;
+  setLang: (l: Lang) => void;
+  finishOnboarding: () => void;
+  startTrial: () => void;
+  setPlan: (p: PlanId) => void;
   setPro: (v: boolean) => void;
+  /** 결제 상태와 체험을 모두 되돌린다(테스트용). */
+  resetPro: () => void;
   addWallet: (w: Omit<SavedWallet, 'addedAt'>) => 'added' | 'limit' | 'duplicate';
   removeWallet: (address: string, chainId: string) => void;
   selectWallet: (address: string, chainId: string) => void;
@@ -146,7 +199,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const p = JSON.parse(s) as Partial<Persisted>;
           const wallets = (p.wallets ?? []).map((w) => ({ ...w, chainId: migrateChain(w.chainId) }));
           const selected = p.selected ? { ...p.selected, chainId: migrateChain(p.selected.chainId) } : null;
-          setState({ ...DEFAULT, ...p, wallets, selected, alerts: { ...DEFAULT.alerts, ...(p.alerts ?? {}) }, watch: { ...DEFAULT.watch, ...(p.watch ?? {}) } });
+          setState({
+            ...DEFAULT,
+            ...p,
+            wallets,
+            selected,
+            alerts: { ...DEFAULT.alerts, ...(p.alerts ?? {}) },
+            watch: { ...DEFAULT.watch, ...(p.watch ?? {}) },
+          });
         }
       } catch {
         // 저장소를 못 읽어도 기본값으로 동작한다.
@@ -181,9 +241,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setPro = useCallback((v: boolean) => setState((s) => ({ ...s, pro: v })), []);
+  const setLang = useCallback((l: Lang) => setState((s) => ({ ...s, lang: l })), []);
+  const finishOnboarding = useCallback(() => setState((s) => ({ ...s, onboarded: true })), []);
+  const setPlan = useCallback((p: PlanId) => setState((s) => ({ ...s, plan: p })), []);
+  const startTrial = useCallback(
+    () => setState((s) => ({ ...s, trialStartedAt: s.trialStartedAt ?? Date.now() })),
+    [],
+  );
+  const resetPro = useCallback(() => setState((s) => ({ ...s, pro: false, trialStartedAt: null, plan: null })), []);
 
   const stateRef = useRef(state);
   stateRef.current = state;
+  const proActive = state.pro || trialDaysLeft(state.trialStartedAt) > 0;
 
   // 감시 목록·알림 설정이 바뀌면 서버 구독을 갱신한다(권한 팝업 없이).
   useEffect(() => {
@@ -224,7 +293,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((s) => ({ ...s, selected: { address: addr, chainId: w.chainId } }));
         return 'duplicate';
       }
-      if (!state.pro && state.wallets.length >= FREE_WALLETS) {
+      if (!proActive && state.wallets.length >= FREE_WALLETS) {
         setProModal('wallet');
         return 'limit';
       }
@@ -235,7 +304,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }));
       return 'added';
     },
-    [state.wallets, state.pro],
+    [state.wallets, proActive],
   );
 
   const removeWallet = useCallback((address: string, chainId: string) => {
@@ -277,7 +346,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (k: ScanKind): 'ok' | 'limit' => {
       const d = today();
       const used = state.quota.date === d ? state.quota[k] : 0;
-      if (!state.pro && used >= FREE_SCANS[k]) {
+      if (!proActive && used >= FREE_SCANS[k]) {
         setProModal('quota');
         return 'limit';
       }
@@ -288,7 +357,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       return 'ok';
     },
-    [state.pro, state.quota],
+    [proActive, state.quota],
   );
 
   const refund = useCallback((k: ScanKind) => {
@@ -317,22 +386,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetAll = useCallback(() => {
-    setState({ ...DEFAULT });
+    setState({ ...DEFAULT, lang: stateRef.current.lang, onboarded: true });
     void removeWatch();
   }, []);
+
+  const lang: Lang = state.lang ?? DEVICE_LANG;
+  const trialDays = trialDaysLeft(state.trialStartedAt);
 
   const value = useMemo<Store>(() => {
     const d = today();
     const quota = state.quota.date === d ? state.quota : { date: d, wallet: 0, link: 0, email: 0 };
     return {
       ...state,
+      lang,
       ready,
+      pro: proActive,
+      trialDays,
+      trialAvailable: state.trialStartedAt == null && !state.pro,
       proModal,
       pushState,
-      pushLabel: pushStateLabel(pushState),
+      pushLabel: pushStateLabel(pushState, lang),
       walletLimit: FREE_WALLETS,
-      scansLeft: (k: ScanKind) => (state.pro ? Infinity : Math.max(0, FREE_SCANS[k] - quota[k])),
+      scansLeft: (k: ScanKind) => (proActive ? Infinity : Math.max(0, FREE_SCANS[k] - quota[k])),
+      setLang,
+      finishOnboarding,
+      startTrial,
+      setPlan,
       setPro,
+      resetPro,
       addWallet,
       removeWallet,
       selectWallet,
@@ -354,10 +435,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [
     state,
+    lang,
     ready,
+    proActive,
+    trialDays,
     proModal,
     pushState,
+    setLang,
+    finishOnboarding,
+    startTrial,
+    setPlan,
     setPro,
+    resetPro,
     addWallet,
     removeWallet,
     selectWallet,
@@ -376,7 +465,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     resetAll,
   ]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  // 언어는 스토어가 들고 있고, 화면은 LangProvider 로 같은 값을 읽는다.
+  return (
+    <Ctx.Provider value={value}>
+      <LangProvider lang={lang}>{children}</LangProvider>
+    </Ctx.Provider>
+  );
 }
 
 export function useStore(): Store {

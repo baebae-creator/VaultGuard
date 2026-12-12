@@ -1,51 +1,57 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { C, LEVEL, S, T, levelOf, type RiskLevel } from '../theme';
+import { C, LEVEL, S, T, levelLabel, levelOf, type RiskLevel } from '../theme';
 import { Btn, Card, Empty, MiniPill, Notice, Pill, ScoreBar, ScoreRing, SectionTitle } from '../components/UI';
 import { CheckItem, ScanButton, TextField } from '../components/Controls';
 import { Icon } from '../components/Icon';
 import { analyzeText, type LinkCheck, type TextCheck } from '../lib/phishing';
-import { TWOFA_ITEMS, analyzeEmail, twofaScore, type EmailCheck } from '../lib/emailcheck';
+import { analyzeEmail, twofaItems, twofaScore, type EmailCheck } from '../lib/emailcheck';
 import { checkLeaks, leakSourceLabel, leaksConfigured, type LeakResult } from '../lib/leaks';
 import { relTime } from '../lib/format';
-import { useStore } from '../store';
+import { useT } from '../lib/i18n';
+import { planPrice, useStore } from '../store';
 import type { Route } from '../nav';
 
 type Mode = 'link' | 'email';
 
-const SAMPLE_SMS = '[국민은행] 본인확인 필요. 아래 링크에서 인증해 주세요 → http://kb-secure-login.xyz/verify';
+const SAMPLE_SMS_KO = '[국민은행] 본인확인 필요. 아래 링크에서 인증해 주세요 → http://kb-secure-login.xyz/verify';
+const SAMPLE_SMS_EN =
+  '[Chase] Unusual sign-in detected. Verify your identity now → http://chase-secure-login.xyz/verify';
 
 export function ProtectScreen({ go, mode: initial }: { go: (r: Route) => void; mode?: Mode }) {
   const [mode, setMode] = useState<Mode>(initial ?? 'link');
-  const { pro, openPro } = useStore();
+  const { pro, lang } = useStore();
+  const t = useT();
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.top}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-          <View>
-            <Text style={[T.micro]}>보호 점검</Text>
-            <Text style={[T.display, { marginTop: 6 }]}>스미싱 · 계정</Text>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={[T.micro]}>{t('protect.kicker')}</Text>
+            <Text style={[T.display, { marginTop: 6 }]}>{t('protect.title')}</Text>
           </View>
-          <Pill label={pro ? 'Pro' : '무료'} tone={pro ? 'green' : 'outline'} icon={pro ? 'crown' : 'lock'} />
+          <Pill label={pro ? t('common.pro') : t('common.free')} tone={pro ? 'green' : 'outline'} icon={pro ? 'crown' : 'lock'} />
         </View>
         <View style={{ marginTop: 16 }}>
           <View style={styles.segmentTrack}>
             {(
               [
-                { key: 'link', label: '링크·문자 검사' },
-                { key: 'email', label: '이메일·2FA' },
+                { key: 'link', label: t('protect.tabLink') },
+                { key: 'email', label: t('protect.tabEmail') },
               ] as { key: Mode; label: string }[]
-            ).map((t) => {
-              const on = mode === t.key;
+            ).map((tab) => {
+              const on = mode === tab.key;
               return (
                 <Pressable
-                  key={t.key}
-                  onPress={() => setMode(t.key)}
+                  key={tab.key}
+                  onPress={() => setMode(tab.key)}
                   focusable={false}
-                  accessibilityLabel={`탭: ${t.label}`}
+                  accessibilityLabel={t('protect.tabA11y', { label: tab.label })}
                   style={[styles.segmentItem, on && { backgroundColor: C.surfaceHi }]}
                 >
-                  <Text style={{ fontSize: 12.5, fontWeight: on ? '700' : '600', color: on ? C.text : C.textFaint }}>{t.label}</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: on ? '700' : '600', color: on ? C.text : C.textFaint }}>
+                    {tab.label}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -62,7 +68,8 @@ export function ProtectScreen({ go, mode: initial }: { go: (r: Route) => void; m
 // 링크·문자
 // ---------------------------------------------------------------------------
 function LinkPanel({ go }: { go: (r: Route) => void }) {
-  const { consume, logHistory, scansLeft } = useStore();
+  const { consume, logHistory, scansLeft, lang } = useStore();
+  const t = useT();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<TextCheck | null>(null);
@@ -71,28 +78,28 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
   const run = async (input?: string) => {
     const value = (typeof input === 'string' ? input : text).trim();
     if (!value) {
-      setErr('문자 내용이나 링크를 붙여넣으세요.');
+      setErr(t('link.errEmpty'));
       return;
     }
     if (consume('link') === 'limit') return;
     setBusy(true);
     setErr(null);
-    const r = await analyzeText(value);
+    const r = await analyzeText(value, lang);
     setResult(r);
     setBusy(false);
     logHistory({
       kind: 'link',
-      title: r.links.length ? `링크 검사 · ${r.links[0].domain}` : '링크 검사',
+      title: r.links.length ? t('link.historyTitle', { domain: r.links[0].domain }) : t('link.historyTitlePlain'),
       score: r.score,
       level: r.level,
-      note: r.links.length ? `${r.links.length}개 링크` : '링크 없음',
+      note: r.links.length ? t('link.historyNote', { n: r.links.length }) : t('link.historyNoteNone'),
     });
   };
 
   return (
     <View>
       <Card style={{ marginHorizontal: S.screenX, marginTop: 14 }} pad={15}>
-        <Text style={[T.micro]}>문자·메시지 붙여넣기</Text>
+        <Text style={[T.micro]}>{t('link.eyebrow')}</Text>
         <View style={{ marginTop: 8 }}>
           <TextField
             value={text}
@@ -100,14 +107,14 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
               setText(v);
               setErr(null);
             }}
-            placeholder="예) [은행] 본인확인 필요 http://…"
+            placeholder={t('link.placeholder')}
             multiline
             minHeight={108}
           />
         </View>
         <ScanButton
-          label={busy ? '분석 중…' : '링크 위험 검사'}
-          sub={`도메인 등록일(RDAP) · 단축URL · 사칭 패턴 · 스미싱 단어 · 오늘 ${scansLeft('link')}회 남음`}
+          label={busy ? t('link.scanBusy') : t('link.scan')}
+          sub={t('link.scanSub', { n: scansLeft('link') })}
           onPress={() => run()}
           busy={busy}
           icon="link"
@@ -115,13 +122,13 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
         />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 9 }}>
           <Pressable
-            onPress={() => setText(SAMPLE_SMS)}
+            onPress={() => setText(lang === 'ko' ? SAMPLE_SMS_KO : SAMPLE_SMS_EN)}
             focusable={false}
-            accessibilityLabel="스미싱 예시 넣기"
+            accessibilityLabel={t('link.sample')}
           >
-            <Text style={{ fontSize: 11, color: C.textFaint }}>스미싱 예시로 해보기</Text>
+            <Text style={{ fontSize: 11, color: C.textFaint }}>{t('link.sample')}</Text>
           </Pressable>
-          <Text style={{ fontSize: 10, color: C.textFaint }}>링크를 열지 않고 문자열만 분석</Text>
+          <Text style={{ fontSize: 10, color: C.textFaint }}>{t('link.privacy')}</Text>
         </View>
         {err ? <Text style={{ fontSize: 11.5, color: C.redBright, marginTop: 8 }}>{err}</Text> : null}
       </Card>
@@ -130,10 +137,10 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
         <View style={{ paddingHorizontal: S.screenX, marginTop: 14, gap: 10 }}>
           <Card tone={result.level} pad={16}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <ScoreRing score={result.score} size={96} stroke={8} label={LEVEL[result.level].ko} />
+              <ScoreRing score={result.score} size={96} stroke={8} label={levelLabel(lang, result.level)} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>
-                  {result.links.length ? `링크 ${result.links.length}개 검사` : '스미싱 단어 검사'}
+                  {result.links.length ? t('link.countLinks', { n: result.links.length }) : t('link.countWords')}
                 </Text>
                 <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 5 }}>{result.summary}</Text>
               </View>
@@ -145,7 +152,9 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
                 ))}
               </View>
             ) : null}
-            <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 8 }}>{relTime(result.checkedAt)} 검사</Text>
+            <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 8 }}>
+              {t('link.checkedAt', { time: relTime(result.checkedAt, lang) })}
+            </Text>
           </Card>
 
           {result.links.map((l, i) => (
@@ -153,12 +162,12 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
           ))}
 
           <Card pad={15}>
-            <Text style={[T.h3, { marginBottom: 8 }]}>이렇게 하세요</Text>
-            <Guide text="문자에 있는 링크를 누르지 말고, 기관·택배사 공식 앱이나 대표번호로 직접 확인하세요." />
-            <Guide text="이미 눌렀다면 비밀번호를 바꾸고, 해당 계정의 2단계 인증을 켜세요." />
-            <Guide text="앱 설치를 요구하면 절대 설치하지 마세요. 출처를 알 수 없는 앱 설치 허용은 꺼 두세요." />
+            <Text style={[T.h3, { marginBottom: 8 }]}>{t('link.guideTitle')}</Text>
+            <Guide text={t('link.guide1')} />
+            <Guide text={t('link.guide2')} />
+            <Guide text={t('link.guide3')} />
             <Btn
-              label="기기 점검으로 이동"
+              label={t('link.guideDevice')}
               small
               variant="outline"
               icon="phone"
@@ -169,12 +178,12 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
         </View>
       ) : (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 6 }}>
-          <Empty icon="link" title="문자·링크를 붙여넣어 검사하세요" body="도메인을 만든 지 얼마나 됐는지, 단축·사칭·스미싱 단어가 있는지 실제 데이터로 확인합니다." />
+          <Empty icon="link" title={t('link.emptyTitle')} body={t('link.emptyBody')} />
           <Card pad={15} style={{ marginTop: 4 }}>
-            <Text style={[T.micro, { marginBottom: 9 }]}>요즘 이런 문자가 위험해요</Text>
-            <Guide text="택배·환급·과태료를 말하며 링크를 누르게 하는 문자" />
-            <Guide text="'본인확인'이라며 인증번호나 앱 설치를 요구하는 문자" />
-            <Guide text="은행·검찰을 사칭하는데 발신 번호가 평소와 다른 문자" />
+            <Text style={[T.micro, { marginBottom: 9 }]}>{t('link.dangerTitle')}</Text>
+            <Guide text={t('link.danger1')} />
+            <Guide text={t('link.danger2')} />
+            <Guide text={t('link.danger3')} />
           </Card>
         </View>
       )}
@@ -184,6 +193,8 @@ function LinkPanel({ go }: { go: (r: Route) => void }) {
 }
 
 function LinkCard({ link }: { link: LinkCheck }) {
+  const t = useT();
+  const { lang } = useStore();
   const [open, setOpen] = useState(false);
   return (
     <Card tone={link.level === 'safe' ? undefined : link.level} pad={14}>
@@ -210,32 +221,38 @@ function LinkCard({ link }: { link: LinkCheck }) {
             </Text>
           ) : (
             <Text style={{ fontSize: 10.5, color: C.textFaint }} numberOfLines={1}>
-              {link.https ? 'HTTPS' : 'HTTP'} · {link.domainInfo?.ageDays != null ? `${link.domainInfo.ageDays}일` : '등록 정보 없음'}
+              {link.https ? 'HTTPS' : 'HTTP'} ·{' '}
+              {link.domainInfo?.ageDays != null ? t('link.ageDays', { n: link.domainInfo.ageDays }) : t('link.noRegistration')}
             </Text>
           )}
         </View>
-        <Pill label={LEVEL[link.level].ko} tone={link.level === 'danger' ? 'red' : link.level === 'warn' ? 'amber' : 'green'} />
+        <Pill
+          label={levelLabel(lang, link.level)}
+          tone={link.level === 'danger' ? 'red' : link.level === 'warn' ? 'amber' : 'green'}
+        />
       </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 10 }}>
-        {link.shortener ? <Pill label="단축URL" tone="red" size="xs" /> : null}
-        {link.punycode ? <Pill label="푸니코드" tone="red" size="xs" /> : null}
-        {link.ipLiteral ? <Pill label="IP 주소" tone="red" size="xs" /> : null}
-        {link.suspiciousTld ? <Pill label="의심 TLD" tone="amber" size="xs" /> : null}
-        {link.brand ? <Pill label={`${link.brand} 사칭`} tone="red" size="xs" /> : null}
-        {!link.https ? <Pill label="HTTPS 없음" tone="amber" size="xs" /> : null}
+        {link.shortener ? <Pill label={t('link.badgeShort')} tone="red" size="xs" /> : null}
+        {link.punycode ? <Pill label={t('link.badgePuny')} tone="red" size="xs" /> : null}
+        {link.ipLiteral ? <Pill label={t('link.badgeIp')} tone="red" size="xs" /> : null}
+        {link.suspiciousTld ? <Pill label={t('link.badgeTld')} tone="amber" size="xs" /> : null}
+        {link.brand ? <Pill label={t('link.badgeBrand', { brand: link.brand })} tone="red" size="xs" /> : null}
+        {!link.https ? <Pill label={t('link.badgeNoHttps')} tone="amber" size="xs" /> : null}
         {link.domainInfo?.ageDays != null ? (
           <Pill
-            label={link.domainInfo.ageDays < 1 ? '오늘 등록' : `${link.domainInfo.ageDays}일 된 도메인`}
+            label={link.domainInfo.ageDays < 1 ? t('link.badgeToday') : t('link.badgeDays', { n: link.domainInfo.ageDays })}
             tone={link.domainInfo.ageDays < 90 ? 'red' : 'neutral'}
             size="xs"
           />
         ) : null}
       </View>
 
-      <Pressable onPress={() => setOpen((v) => !v)} focusable={false} accessibilityLabel="검사 근거 보기" style={{ marginTop: 10 }}>
+      <Pressable onPress={() => setOpen((v) => !v)} focusable={false} accessibilityLabel={t('link.evidence')} style={{ marginTop: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Text style={{ fontSize: 11, color: C.greenBright, fontWeight: '600' }}>검사 근거 {open ? '접기' : '보기'}</Text>
+          <Text style={{ fontSize: 11, color: C.greenBright, fontWeight: '600' }}>
+            {t('link.evidence')} {open ? t('link.hide') : t('link.show')}
+          </Text>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} color={C.greenBright} />
         </View>
       </Pressable>
@@ -255,7 +272,7 @@ function LinkCard({ link }: { link: LinkCheck }) {
           ))}
           {link.domainInfo?.registeredAt ? (
             <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 6 }}>
-              등록일 {link.domainInfo.registeredAt.slice(0, 10)}
+              {t('link.registered', { date: link.domainInfo.registeredAt.slice(0, 10) })}
             </Text>
           ) : null}
         </View>
@@ -286,12 +303,14 @@ function Guide({ text }: { text: string }) {
 // 이메일·2FA
 // ---------------------------------------------------------------------------
 function EmailPanel({ go }: { go: (r: Route) => void }) {
-  const { email, setEmail, twofa, toggleTwofa, consume, logHistory, scansLeft, pro, openPro } = useStore();
+  const { email, setEmail, twofa, toggleTwofa, consume, logHistory, scansLeft, pro, openPro, lang } = useStore();
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<EmailCheck | null>(null);
   const [leak, setLeak] = useState<LeakResult | null>(null);
   const [leakBusy, setLeakBusy] = useState(false);
 
+  const items = twofaItems(lang);
   const tScore = twofaScore(twofa);
   const tKnown = Object.keys(twofa).some((k) => twofa[k]);
 
@@ -315,20 +334,20 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
     if (consume('email') === 'limit') return;
     setBusy(true);
     setLeak(null);
-    const c = await analyzeEmail(email);
+    const c = await analyzeEmail(email, lang);
     setCheck(c);
     const historical = tKnown ? Math.round(c.score * 0.62 + tScore * 0.38) : c.score;
     logHistory({
       kind: 'email',
-      title: `이메일 점검 · ${c.domain}`,
+      title: t('email.historyTitle', { domain: c.domain }),
       score: historical,
       level: levelOf(historical),
-      note: `${c.provider ?? '도메인'} · 2FA ${tKnown ? tScore : '미확인'}`,
+      note: t('email.historyNote', { provider: c.provider ?? c.domain, twofa: tKnown ? tScore : t('email.unknown') }),
     });
     setBusy(false);
     if (c.valid && leaksConfigured()) {
       setLeakBusy(true);
-      const l = await checkLeaks(c.email);
+      const l = await checkLeaks(c.email, lang);
       setLeak(l);
       setLeakBusy(false);
     } else if (c.valid) {
@@ -336,38 +355,43 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
     }
   };
 
-  const level = combined != null ? levelOf(combined) : 'warn';
+  const level: RiskLevel = combined != null ? levelOf(combined) : 'warn';
+  const dmarcHint = check
+    ? !check.dmarc.present
+      ? t('email.dmarcNone')
+      : check.dmarc.policy === 'none'
+        ? t('email.dmarcMonitor')
+        : `DMARC ${check.dmarc.policy}`
+    : '';
 
   return (
     <View>
       <Card style={{ marginHorizontal: S.screenX, marginTop: 14 }} pad={15}>
-        <Text style={[T.micro]}>이메일 주소</Text>
+        <Text style={[T.micro]}>{t('email.eyebrow')}</Text>
         <View style={{ marginTop: 8 }}>
           <TextField
             value={email}
             onChangeText={setEmail}
-            placeholder="name@example.com"
+            placeholder={t('email.placeholder')}
             icon="mail"
             keyboardType="email-address"
             onSubmit={run}
           />
         </View>
         <ScanButton
-          label={busy ? '점검 중…' : '이메일·계정 점검'}
-          sub={`MX·SPF·DMARC·도메인 나이 + 2FA · 오늘 ${scansLeft('email')}회 남음`}
+          label={busy ? t('email.scanBusy') : t('email.scan')}
+          sub={t('email.scanSub', { n: scansLeft('email') })}
           onPress={run}
           busy={busy}
           icon="mail"
           disabled={!email.trim()}
         />
-        <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 8 }}>
-          비밀번호를 입력받지 않습니다. 주소 형식과 공개 DNS 레코드만 확인합니다.
-        </Text>
+        <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 8 }}>{t('email.noPassword')}</Text>
       </Card>
 
       {check && !check.valid ? (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
-          <Notice icon="alert" tone="red" body="이메일 형식이 올바르지 않습니다. name@example.com 형태로 입력하세요." />
+          <Notice icon="alert" tone="red" body={t('email.invalid')} />
         </View>
       ) : null}
 
@@ -375,25 +399,29 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
         <>
           <Card style={{ marginHorizontal: S.screenX, marginTop: 14 }} pad={16}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <ScoreRing score={combined ?? check.score} size={104} stroke={9} label={LEVEL[level].ko} />
+              <ScoreRing score={combined ?? check.score} size={104} stroke={9} label={levelLabel(lang, level)} />
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }} numberOfLines={1}>
                   {check.email}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: C.textFaint }}>{check.provider ?? '자체 도메인 메일'}</Text>
+                <Text style={{ fontSize: 10.5, color: C.textFaint }}>{check.provider ?? t('email.customDomain')}</Text>
                 <View style={{ gap: 8, marginTop: 6 }}>
                   <ScoreBar
-                    label="도메인 보안"
+                    label={t('email.domainSec')}
                     score={check.score}
-                    hint={`MX ${check.mx ? '확인' : '없음'} · SPF ${check.spf ? '확인' : '없음'} · ${
-                      !check.dmarc.present ? 'DMARC 없음' : check.dmarc.policy === 'none' ? 'DMARC 모니터링' : `DMARC ${check.dmarc.policy}`
-                    }`}
+                    hint={`${t('email.mxWord')} ${check.mx ? t('email.found') : t('email.none')} · ${t('email.spfWord')} ${
+                      check.spf ? t('email.found') : t('email.none')
+                    } · ${dmarcHint}`}
                   />
                   <ScoreBar
-                    label="2FA 습관"
+                    label={t('email.twofaHabit')}
                     score={tScore}
                     empty={!tKnown}
-                    hint={tKnown ? `${TWOFA_ITEMS.filter((i) => twofa[i.key]).length}/${TWOFA_ITEMS.length}개 확인` : '아래 체크리스트로 확인'}
+                    hint={
+                      tKnown
+                        ? t('email.twofaChecked', { n: items.filter((i) => twofa[i.key]).length, total: items.length })
+                        : t('email.twofaNote')
+                    }
                   />
                 </View>
               </View>
@@ -401,7 +429,7 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
           </Card>
 
           <View style={{ paddingHorizontal: S.screenX }}>
-            <SectionTitle label="도메인 보안" />
+            <SectionTitle label={t('email.domainTitle')} />
           </View>
           <View style={{ paddingHorizontal: S.screenX }}>
             <Card pad={14}>
@@ -434,18 +462,18 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
           </View>
 
           <View style={{ paddingHorizontal: S.screenX }}>
-            <SectionTitle label="유출 이력" />
+            <SectionTitle label={t('email.leakTitle')} />
           </View>
           <View style={{ paddingHorizontal: S.screenX }}>
             <Card pad={15}>
               {leakBusy ? (
-                <Text style={{ fontSize: 12, color: C.textSub }}>유출 데이터베이스 조회 중…</Text>
+                <Text style={{ fontSize: 12, color: C.textSub }}>{t('email.leakLoading')}</Text>
               ) : leak?.status === 'breached' ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Icon name="alert" size={16} color={C.redBright} />
                     <Text style={{ fontSize: 13, fontWeight: '700', color: C.redBright }}>
-                      알려진 유출 {leak.count}건에 포함되어 있습니다
+                      {t('email.leakBreached', { n: leak.count })}
                     </Text>
                   </View>
                   <View style={{ marginTop: 10, gap: 7 }}>
@@ -458,43 +486,36 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
                       </View>
                     ))}
                   </View>
-                  <Text style={{ fontSize: 11, color: C.textSub, marginTop: 10, lineHeight: 16 }}>
-                    이메일과 같은 비밀번호를 쓰는 사이트가 있다면 즉시 바꾸고 2단계 인증을 켜세요.
+                  <Text style={{ fontSize: 11, color: C.textSub, marginTop: 10, lineHeight: 16 }}>{t('email.leakAdvice')}</Text>
+                  <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 6 }}>
+                    {t('email.leakSource', { source: leakSourceLabel(leak.source, lang) })}
                   </Text>
-                  <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 6 }}>조회: {leakSourceLabel(leak.source)}</Text>
                 </>
               ) : leak?.status === 'clean' ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Icon name="check" size={16} color={C.greenBright} />
                   <Text style={{ fontSize: 12.5, color: C.textSub, flex: 1 }}>
-                    알려진 유출 데이터베이스에서 찾지 못했습니다. ({leakSourceLabel(leak.source)})
+                    {t('email.leakClean', { source: leakSourceLabel(leak.source, lang) })}
                   </Text>
                 </View>
               ) : leak?.status === 'error' ? (
                 <Text style={{ fontSize: 11.5, color: C.amberBright }}>{leak.message}</Text>
               ) : (
                 <>
-                  <Text style={{ fontSize: 12, color: C.textSub, lineHeight: 18 }}>
-                    점검을 누르면 공개 유출 데이터베이스에서 이 이메일을 조회합니다.
-                  </Text>
-                  <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 6, lineHeight: 15 }}>
-                    서버가 연결돼 있으면 HIBP, 아니면 무료 공개 DB(XposedOrNot)로 조회합니다. 조회할 때 이메일
-                    주소가 해당 서비스로 전송되며, 앱은 이를 저장하지 않습니다.
-                  </Text>
+                  <Text style={{ fontSize: 12, color: C.textSub, lineHeight: 18 }}>{t('email.leakIntro')}</Text>
+                  <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 6, lineHeight: 15 }}>{t('email.leakPrivacy')}</Text>
                 </>
               )}
             </Card>
           </View>
 
           <View style={{ paddingHorizontal: S.screenX }}>
-            <SectionTitle label="2FA 체크리스트" />
+            <SectionTitle label={t('email.twofaTitle')} />
           </View>
           <View style={{ paddingHorizontal: S.screenX }}>
             <Card pad={15}>
-              <Text style={{ fontSize: 11.5, color: C.textSub, marginBottom: 4, lineHeight: 17 }}>
-                앱이 계정에 로그인할 수는 없으니, 지금 상태를 직접 확인해 주세요. 체크할수록 점수가 올라갑니다.
-              </Text>
-              {TWOFA_ITEMS.map((it, i) => (
+              <Text style={{ fontSize: 11.5, color: C.textSub, marginBottom: 4, lineHeight: 17 }}>{t('email.twofaIntro')}</Text>
+              {items.map((it, i) => (
                 <View key={it.key}>
                   {i ? <View style={{ height: 1, backgroundColor: C.border }} /> : null}
                   <CheckItem
@@ -507,7 +528,7 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
                 </View>
               ))}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.border }}>
-                <Text style={{ fontSize: 11.5, color: C.textSub }}>2FA 점수</Text>
+                <Text style={{ fontSize: 11.5, color: C.textSub }}>{t('email.twofaScore')}</Text>
                 <Text
                   style={{
                     fontSize: 15,
@@ -515,23 +536,30 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
                     color: !tKnown ? C.textFaint : levelOf(tScore) === 'safe' ? C.greenBright : levelOf(tScore) === 'warn' ? C.amberBright : C.redBright,
                   }}
                 >
-                  {tKnown ? `${tScore} / 100` : '미확인'}
+                  {tKnown ? `${tScore} / 100` : t('email.unknown')}
                 </Text>
               </View>
             </Card>
           </View>
 
           <Card style={{ marginHorizontal: S.screenX, marginTop: 14 }} pad={15}>
-            <Text style={[T.h3, { marginBottom: 8 }]}>점검 후 바로 할 일</Text>
-            <Guide text="같은 비밀번호를 쓰는 사이트가 있다면 가장 중요한 곳부터 바꾸세요(이메일 → 금융 → 거래소)." />
-            <Guide text="거래소·은행은 OTP 또는 패스키를 켜고, 문자 인증만 쓰는 곳은 가능하면 OTP로 바꾸세요." />
-            <Guide text="복구 코드는 사진첩이 아니라 종이·암호화 메모에 보관하세요." />
-            <Btn label="2FA 항목 다시 보기" small variant="outline" icon="key" onPress={() => go({ name: 'protect', mode: 'email' })} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
+            <Text style={[T.h3, { marginBottom: 8 }]}>{t('email.afterTitle')}</Text>
+            <Guide text={t('email.after1')} />
+            <Guide text={t('email.after2')} />
+            <Guide text={t('email.after3')} />
+            <Btn
+              label={t('email.afterBtn')}
+              small
+              variant="outline"
+              icon="key"
+              onPress={() => go({ name: 'protect', mode: 'email' })}
+              style={{ marginTop: 8, alignSelf: 'flex-start' }}
+            />
           </Card>
         </>
       ) : (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 6 }}>
-          <Empty icon="mail" title="이메일을 입력해 점검하세요" body="도메인의 MX·SPF·DMARC 레코드와 도메인 나이, 2FA 습관을 함께 채점합니다." />
+          <Empty icon="mail" title={t('email.emptyTitle')} body={t('email.emptyBody')} />
         </View>
       )}
 
@@ -541,8 +569,10 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Icon name="crown" size={17} color={C.amberBright} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.text }}>이메일 점검 무제한 · 유출 조회</Text>
-                <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 2 }}>무료는 하루 1회 · Pro 월 2,900원</Text>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.text }}>{t('email.upsellTitle')}</Text>
+                <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 2 }}>
+                  {t('email.upsellSub', { price: planPrice(lang, 'monthly') })}
+                </Text>
               </View>
               <Icon name="chevronRight" size={15} color={C.textFaint} />
             </View>

@@ -9,6 +9,7 @@
  * 앱은 이 주소를 우리 서버에 저장하지 않는다. 화면에도 어느 서비스로 조회했는지 표시한다.
  */
 import { SUPABASE_ANON, SUPABASE_URL, backendConfigured } from './config';
+import { translate, type Lang } from './i18n';
 import { getJson } from './http';
 
 export interface Breach {
@@ -29,9 +30,10 @@ export type LeakResult =
 /** 무료 공개 API 가 있어 항상 조회 가능하다. */
 export const leaksConfigured = () => true;
 
-export const leakSourceLabel = (s: LeakSource) => (s === 'hibp' ? 'Have I Been Pwned' : 'XposedOrNot (무료 공개 DB)');
+export const leakSourceLabel = (s: LeakSource, lang: Lang = 'en') =>
+  translate(lang, s === 'hibp' ? 'leak.sourceHibp' : 'leak.sourceXon');
 
-async function viaServer(email: string): Promise<LeakResult> {
+async function viaServer(email: string, lang: Lang): Promise<LeakResult> {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
   try {
@@ -45,14 +47,14 @@ async function viaServer(email: string): Promise<LeakResult> {
       body: JSON.stringify({ email }),
       signal: ctrl ? ctrl.signal : undefined,
     });
-    if (!res.ok) return { status: 'error', message: `조회 서버 응답 ${res.status}` };
+    if (!res.ok) return { status: 'error', message: translate(lang, 'leak.serverStatus', { status: res.status }) };
     const data = (await res.json()) as { breaches?: Breach[]; count?: number; error?: string };
     if (data.error) return { status: 'error', message: data.error };
     const breaches = data.breaches ?? [];
     if (!breaches.length) return { status: 'clean', checkedAt: Date.now(), source: 'hibp' };
     return { status: 'breached', count: data.count ?? breaches.length, breaches, checkedAt: Date.now(), source: 'hibp' };
   } catch {
-    return { status: 'error', message: '유출 조회 서버에 연결하지 못했습니다' };
+    return { status: 'error', message: translate(lang, 'leak.noServer') };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -73,13 +75,13 @@ interface XonAnalytics {
   } | null;
 }
 
-async function viaXposedOrNot(email: string): Promise<LeakResult> {
+async function viaXposedOrNot(email: string, lang: Lang): Promise<LeakResult> {
   const e = encodeURIComponent(email);
-  const r = await getJson<XonCheck>(`https://api.xposedornot.com/v1/check-email/${e}`, { timeout: 10000, cacheMs: 10 * 60000 });
+  const r = await getJson<XonCheck>(`https://api.xposedornot.com/v1/check-email/${e}`, { timeout: 10000, cacheMs: 10 * 60000, lang });
   if (!r.ok) {
     if (r.status === 404) return { status: 'clean', checkedAt: Date.now(), source: 'xposedornot' };
-    if (r.status === 429) return { status: 'error', message: '무료 유출 조회 한도를 넘었습니다. 1시간 뒤 다시 시도하세요' };
-    return { status: 'error', message: `유출 조회 실패 (${r.error})` };
+    if (r.status === 429) return { status: 'error', message: translate(lang, 'leak.tooMany') };
+    return { status: 'error', message: translate(lang, 'leak.failed', { error: r.error ?? r.status }) };
   }
   if (r.data.Error) return { status: 'clean', checkedAt: Date.now(), source: 'xposedornot' };
   const names = (r.data.breaches ?? []).flat().filter((x): x is string => typeof x === 'string' && x.length > 0);
@@ -110,10 +112,10 @@ async function viaXposedOrNot(email: string): Promise<LeakResult> {
   return { status: 'breached', count: breaches.length, breaches, checkedAt: Date.now(), source: 'xposedornot' };
 }
 
-export async function checkLeaks(email: string): Promise<LeakResult> {
+export async function checkLeaks(email: string, lang: Lang = 'en'): Promise<LeakResult> {
   if (backendConfigured()) {
-    const s = await viaServer(email);
+    const s = await viaServer(email, lang);
     if (s.status !== 'error') return s;
   }
-  return viaXposedOrNot(email);
+  return viaXposedOrNot(email, lang);
 }

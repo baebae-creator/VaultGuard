@@ -5,6 +5,8 @@
  * 에메랄드(안전)·앰버(주의)·레드(위험) 세 가지 상태색만 쓴다.
  * 둥근 카드(16)와 알약(999), 시스템 산세리프 본문 + 테크 산세리프(Oxanium) 숫자·워드마크. 명조체는 쓰지 않는다.
  */
+import type { Lang } from './lib/i18n';
+
 export const C = {
   bg: '#0B0D12',
   bgDeep: '#07080C',
@@ -113,11 +115,11 @@ export const CHAIN_COLORS: Record<string, string> = {
 
 export type RiskLevel = 'safe' | 'warn' | 'danger';
 
-/** 위험 등급의 색·배경·한글 라벨. */
-export const LEVEL: Record<RiskLevel, { ko: string; fg: string; bg: string; line: string }> = {
-  safe: { ko: '안전', fg: C.greenBright, bg: C.greenBg, line: C.greenLine },
-  warn: { ko: '주의', fg: C.amberBright, bg: C.amberBg, line: 'rgba(245,158,11,0.45)' },
-  danger: { ko: '위험', fg: C.redBright, bg: C.redBg, line: 'rgba(239,68,68,0.45)' },
+/** 위험 등급의 색·배경·언어별 라벨. */
+export const LEVEL: Record<RiskLevel, { ko: string; en: string; fg: string; bg: string; line: string }> = {
+  safe: { ko: '안전', en: 'Safe', fg: C.greenBright, bg: C.greenBg, line: C.greenLine },
+  warn: { ko: '주의', en: 'Caution', fg: C.amberBright, bg: C.amberBg, line: 'rgba(245,158,11,0.45)' },
+  danger: { ko: '위험', en: 'At risk', fg: C.redBright, bg: C.redBg, line: 'rgba(239,68,68,0.45)' },
 };
 
 /** 0~100 점수를 등급으로 바꾼다. */
@@ -128,3 +130,6 @@ export function levelOf(score: number): RiskLevel {
 }
 
 export const levelColor = (level: RiskLevel) => LEVEL[level].fg;
+
+/** 언어별 등급 라벨(안전/주의/위험 ↔ Safe/Caution/At risk). */
+export const levelLabel = (lang: Lang, level: RiskLevel) => (lang === 'ko' ? LEVEL[level].ko : LEVEL[level].en);

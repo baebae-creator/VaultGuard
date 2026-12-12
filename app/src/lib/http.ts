@@ -8,9 +8,13 @@
  *   → 홈 통합 진단·지갑 탭·컨트랙트 검사가 같은 GoPlus 주소를 연달아 불러도 무키 한도를 아낀다.
  * · 여기에는 어떤 비밀 키도 넣지 않는다. 쓰는 API 는 모두 무인증 공개 엔드포인트다.
  */
+import { translate, type Lang } from './i18n';
+
 export type HttpResult<T> = { ok: true; data: T; status: number } | { ok: false; error: string; status?: number };
 
 interface Opts {
+  /** 오류 문구 언어. 없으면 영어(미국 출시 기준). */
+  lang?: Lang;
   timeout?: number;
   headers?: Record<string, string>;
   accept?: string;
@@ -39,18 +43,18 @@ async function once<T>(url: string, opts: Opts): Promise<HttpResult<T>> {
     const text = await res.text();
     if (!res.ok) {
       const error =
-        res.status === 429 ? '요청이 많아 잠시 막혔습니다. 1분 뒤 다시 시도하세요' : `HTTP ${res.status}`;
+        res.status === 429 ? translate(opts.lang ?? 'en', 'http.rateLimited') : `HTTP ${res.status}`;
       return { ok: false, error, status: res.status };
     }
     try {
       return { ok: true, data: JSON.parse(text) as T, status: res.status };
     } catch {
-      return { ok: false, error: '응답을 해석하지 못했습니다', status: res.status };
+      return { ok: false, error: translate(opts.lang ?? 'en', 'http.badResponse'), status: res.status };
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const aborted = /abort/i.test(msg);
-    return { ok: false, error: aborted ? '응답 시간이 초과됐습니다' : '네트워크에 연결하지 못했습니다' };
+    return { ok: false, error: translate(opts.lang ?? 'en', aborted ? 'http.timeout' : 'http.offline') };
   } finally {
     if (timer) clearTimeout(timer);
   }

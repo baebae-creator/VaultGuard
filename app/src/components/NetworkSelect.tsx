@@ -7,11 +7,13 @@ import {
   ADDRESS_NETS,
   QUICK_NETS,
   capabilityLabel,
+  netName,
   networkOf,
   networkNote,
   type NetId,
   type Network,
 } from '../lib/networks';
+import { useLang, useT } from '../lib/i18n';
 import { Icon } from './Icon';
 
 /** 코인 배지 — 색 원 안에 심볼 앞 글자. 로고 저작권 없이 코인을 구분한다. */
@@ -49,6 +51,8 @@ export function NetworkSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const t = useT();
+  const lang = useLang();
   const net = networkOf(value);
 
   const filtered = useMemo(() => {
@@ -73,29 +77,29 @@ export function NetworkSelect({
       <Pressable
         onPress={() => setOpen(true)}
         focusable={false}
-        accessibilityLabel="코인·네트워크 선택"
+        accessibilityLabel={t('net.selectA11y')}
         style={({ pressed }) => [styles.bar, { opacity: pressed ? 0.85 : 1 }]}
       >
         <CoinBadge net={net} size={34} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <Text style={{ fontSize: 14, fontWeight: '700', color: C.text }} numberOfLines={1}>
-              {net.ko}
+              {netName(net, lang)}
             </Text>
             <Text style={{ fontSize: 10.5, fontWeight: '700', color: C.textFaint }}>{net.ticker}</Text>
           </View>
           <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 2 }} numberOfLines={1}>
-            {networkNote(net)}
+            {networkNote(net, lang)}
           </Text>
         </View>
         <View style={styles.capBadge}>
           <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: net.approve ? C.greenBright : C.textSub }} />
           <Text style={{ fontSize: 9.5, fontWeight: '700', color: net.approve ? C.greenBright : C.textSub }}>
-            {net.approve ? 'Approve' : '주소 점검'}
+            {net.approve ? 'Approve' : t('net.addressCheck')}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
-          <Text style={{ fontSize: 10.5, color: C.textFaint }}>변경</Text>
+          <Text style={{ fontSize: 10.5, color: C.textFaint }}>{t('net.change')}</Text>
           <Icon name="chevronRight" size={13} color={C.textFaint} strokeWidth={2.2} />
         </View>
       </Pressable>
@@ -109,7 +113,7 @@ export function NetworkSelect({
               key={id}
               onPress={() => onChange(id)}
               focusable={false}
-              accessibilityLabel={`빠른 선택: ${n.ko}`}
+              accessibilityLabel={t('net.quickA11y', { name: netName(n, lang) })}
               style={[styles.quick, on && { borderColor: C.borderStrong, backgroundColor: 'rgba(255,255,255,0.07)' }]}
             >
               <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: n.color === '#23292F' ? C.textSub : n.color }} />
@@ -117,7 +121,7 @@ export function NetworkSelect({
             </Pressable>
           );
         })}
-        <Pressable onPress={() => setOpen(true)} focusable={false} accessibilityLabel="전체 코인 보기" style={styles.quick}>
+        <Pressable onPress={() => setOpen(true)} focusable={false} accessibilityLabel={t('net.allCoins')} style={styles.quick}>
           <Text style={{ fontSize: 10.5, fontWeight: '600', color: C.textFaint }}>+{APPROVE_NETS.length + ADDRESS_NETS.length - QUICK_NETS.length}</Text>
         </Pressable>
       </View>
@@ -131,7 +135,7 @@ export function NetworkSelect({
 
       <Modal transparent visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={styles.backdrop}>
-          <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)} accessibilityLabel="선택창 닫기" focusable={false} />
+          <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)} accessibilityLabel={t('net.closeSheet')} focusable={false} />
           <SheetBody
             q={q}
             setQ={setQ}
@@ -163,6 +167,7 @@ function SheetBody({
 }) {
   const insets = useSafeInsets();
   const { height: winH } = useWindowDimensions();
+  const t = useT();
   const total = groups.approve.length + groups.address.length;
   return (
     <View
@@ -177,8 +182,8 @@ function SheetBody({
     >
       <View style={styles.grabber} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: S.screenX }}>
-        <Text style={{ fontSize: 16, fontWeight: '700', color: C.text }}>코인·네트워크 선택</Text>
-        <Pressable onPress={close} hitSlop={10} focusable={false} accessibilityLabel="닫기">
+        <Text style={{ fontSize: 16, fontWeight: '700', color: C.text }}>{t('net.selectTitle')}</Text>
+        <Pressable onPress={close} hitSlop={10} focusable={false} accessibilityLabel={t('common.close')}>
           <Icon name="close" size={18} color={C.textSub} />
         </Pressable>
       </View>
@@ -188,14 +193,14 @@ function SheetBody({
         <TextInput
           value={q}
           onChangeText={setQ}
-          placeholder="이름·심볼 검색 (예: 리플, BTC, 솔라나)"
+          placeholder={t('net.searchPh')}
           placeholderTextColor={C.textFaint}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.searchInput}
         />
         {q ? (
-          <Pressable onPress={() => setQ('')} hitSlop={8} focusable={false} accessibilityLabel="검색어 지우기">
+          <Pressable onPress={() => setQ('')} hitSlop={8} focusable={false} accessibilityLabel={t('net.clearSearch')}>
             <Icon name="close" size={13} color={C.textFaint} />
           </Pressable>
         ) : null}
@@ -203,20 +208,20 @@ function SheetBody({
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {total === 0 ? (
-          <Text style={{ padding: 24, textAlign: 'center', fontSize: 12, color: C.textFaint }}>검색 결과가 없습니다.</Text>
+          <Text style={{ padding: 24, textAlign: 'center', fontSize: 12, color: C.textFaint }}>{t('net.noResults')}</Text>
         ) : null}
-        {groups.approve.length ? <Section label="Approve 권한 스캔 가능" hint="무제한 승인·위임을 실제 조회" /> : null}
+        {groups.approve.length ? <Section label={t('net.sectionApprove')} hint={t('net.sectionApproveHint')} /> : null}
         {groups.approve.map((n) => (
           <Row key={n.id} net={n} on={n.id === value} onPress={() => pick(n.id)} />
         ))}
-        {groups.address.length ? <Section label="주소·출금 점검" hint="Approve 개념 없음 · 잔액·최근 거래" /> : null}
+        {groups.address.length ? <Section label={t('net.sectionAddress')} hint={t('net.sectionAddressHint')} /> : null}
         {groups.address.map((n) => (
           <Row key={n.id} net={n} on={n.id === value} onPress={() => pick(n.id)} />
         ))}
       </ScrollView>
 
       <Text style={{ paddingHorizontal: S.screenX, paddingTop: 8, fontSize: 10, lineHeight: 15, color: C.textFaint }}>
-        주소를 붙여 넣으면 코인을 자동으로 인식합니다. 온체인 실시간 조회가 아직 없는 코인은 형식 검사·주소 대조만 지원합니다.
+        {t('net.sheetNote')}
       </Text>
     </View>
   );
@@ -232,23 +237,25 @@ function Section({ label, hint }: { label: string; hint: string }) {
 }
 
 function Row({ net, on, onPress }: { net: Network; on: boolean; onPress: () => void }) {
+  const t = useT();
+  const lang = useLang();
   return (
     <Pressable
       onPress={onPress}
       focusable={false}
-      accessibilityLabel={`코인 선택: ${net.ko}`}
+      accessibilityLabel={t('net.selectCoin', { name: netName(net, lang) })}
       style={({ pressed }) => [styles.row, on && { backgroundColor: 'rgba(16,185,129,0.08)' }, { opacity: pressed ? 0.75 : 1 }]}
     >
       <CoinBadge net={net} size={30} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
           <Text style={{ fontSize: 13, fontWeight: '700', color: C.text }} numberOfLines={1}>
-            {net.ko}
+            {netName(net, lang)}
           </Text>
           <Text style={{ fontSize: 10, fontWeight: '700', color: C.textFaint }}>{net.ticker}</Text>
         </View>
         <Text style={{ fontSize: 9.5, color: C.textFaint, marginTop: 1 }} numberOfLines={1}>
-          {capabilityLabel(net)}
+          {capabilityLabel(net, lang)}
           {net.token ? ' · ERC-20' : ''}
         </Text>
       </View>

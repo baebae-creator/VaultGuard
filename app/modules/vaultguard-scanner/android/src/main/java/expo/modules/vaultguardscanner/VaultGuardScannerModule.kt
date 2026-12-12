@@ -43,8 +43,8 @@ class VaultGuardScannerModule : Module() {
     "com.anydesk.anydeskandroid" to "AnyDesk",
     "com.anydesk.adcontrol.ad1" to "AnyDesk Add-On (ad1)",
     "com.carriez.flutter_hbb" to "RustDesk",
-    "com.google.chromeremotedesktop" to "Chrome 원격 데스크톱",
-    "com.microsoft.rdc.androidx" to "Microsoft 원격 데스크톱",
+    "com.google.chromeremotedesktop" to "Chrome Remote Desktop",
+    "com.microsoft.rdc.androidx" to "Microsoft Remote Desktop",
     "com.splashtop.remote.pad.v2" to "Splashtop",
     "com.sand.airdroid" to "AirDroid",
     "com.sand.airmirror" to "AirMirror",
@@ -58,7 +58,7 @@ class VaultGuardScannerModule : Module() {
     "com.koushikdutta.vysor" to "Vysor",
     "com.realvnc.viewer.android" to "RealVNC Viewer",
     "tv.parsec.client" to "Parsec",
-    "com.limelight" to "Moonlight (화면 스트리밍)"
+    "com.limelight" to "Moonlight (screen streaming)"
   )
 
   /** APK 를 내려받아 설치 화면을 띄울 수 있는 대표 앱(문자 링크 → APK 설치 경로). */

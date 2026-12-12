@@ -1,21 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { C, LEVEL, S, T, levelOf } from '../theme';
+import { View, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { C, LEVEL, S, T, levelLabel, levelOf } from '../theme';
 import { Btn, Card, IconButton, LevelPill, Notice, Pill, ScoreBar, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, MonoLine, Row, ScanButton } from '../components/Controls';
 import { Icon, type IconName } from '../components/Icon';
 import { BrandLockup } from '../components/Brand';
+import { ReadOnlyBadge } from '../components/ReadOnlyBadge';
 import { analyzeDevice, dangerCombos, deviceScanReal, openDeviceSetting, scanDevice } from '../lib/device';
 import { approvalScoreOf, shortAddr, type WalletReport } from '../lib/goplus';
 import { networkOf } from '../lib/networks';
 import { isAddressReport, scanNetwork } from '../lib/multichain';
 import { DangerBanner, SosModal } from '../components/Emergency';
 import { relTime } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { useStore } from '../store';
 import type { Route } from '../nav';
 import type { RiskLevel } from '../theme';
+import type { Key } from '../lib/i18n';
 
-const STEPS = ['접근성·원격제어 앱 확인', '지갑 승인 목록 조회', '주소 평판(피싱) 조회', '점수 계산'];
+const STEPS: Key[] = ['home.step.accessibility', 'home.step.approvals', 'home.step.reputation', 'home.step.score'];
 
 interface RiskItem {
   id: string;
@@ -34,6 +37,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     wallets,
     history,
     pro,
+    lang,
     openPro,
     setDevice,
     setLastWallet,
@@ -43,6 +47,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     refund,
     scansLeft,
   } = useStore();
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,12 +55,12 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
 
   useEffect(() => {
     if (!busy) return;
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 430);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 430);
+    return () => clearInterval(timer);
   }, [busy]);
 
-  const dev = useMemo(() => (device ? analyzeDevice(device) : null), [device]);
-  const combo = useMemo(() => (device ? dangerCombos(device) : null), [device]);
+  const dev = useMemo(() => (device ? analyzeDevice(device, lang) : null), [device, lang]);
+  const combo = useMemo(() => (device ? dangerCombos(device, lang) : null), [device, lang]);
 
   const approvalScore = useMemo(() => {
     if (!lastWallet) return null;
@@ -92,15 +97,15 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       items.push({
         id: f.id,
         level: f.level,
-        title: `${f.tokenSymbol} 승인 — ${f.spenderName}`,
-        detail: f.reasons[0] ?? '승인 내용을 확인하세요.',
+        title: t('home.approvalItem', { token: f.tokenSymbol, spender: f.spenderName }),
+        detail: f.reasons[0] ?? t('home.approvalDetail'),
         icon: 'wallet',
         onPress: () => go({ name: 'wallet' }),
       });
     }
     const order: Record<RiskLevel, number> = { danger: 0, warn: 1, safe: 2 };
     return items.sort((a, b) => order[a.level] - order[b.level]).slice(0, 4);
-  }, [dev, lastWallet, go]);
+  }, [dev, lastWallet, go, t]);
 
   const runScan = async () => {
     if (busy) return;
@@ -112,31 +117,33 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     const canWallet = !!target && (pro || scansLeft('wallet') > 0);
     if (target && canWallet) consume('wallet');
     const [d, w] = await Promise.all([
-      scanDevice(),
-      target && canWallet ? scanNetwork(target.chainId, target.address) : Promise.resolve<null>(null),
+      scanDevice(lang),
+      target && canWallet ? scanNetwork(target.chainId, target.address, lang) : Promise.resolve<null>(null),
     ]);
     if (target && !canWallet) {
-      setNotice('오늘 무료 지갑 스캔을 다 사용해 기기만 진단했습니다. Pro는 무제한입니다.');
+      setNotice(t('home.noticeQuota'));
     }
     // 지갑 조회가 실패하면 직전 결과를 덮어쓰지 않고, 무료 횟수도 돌려준다.
     const walletOk = !!w && !w.error;
     if (w && !walletOk) {
       refund('wallet');
-      setNotice(`지갑 조회 실패(${w.error}) — 기기만 진단했고 무료 횟수는 차감하지 않았습니다.`);
+      setNotice(t('home.noticeWalletFailed', { error: w.error ?? '' }));
     }
     setDevice(d);
     const walletReport = w && !isAddressReport(w) && !w.error ? w : null;
     if (walletReport) setLastWallet(walletReport);
-    const da = analyzeDevice(d);
+    const da = analyzeDevice(d, lang);
     const aScore = walletReport ? approvalScoreOf(walletReport.findings, []) : null;
     const pScore = walletReport ? (walletReport.phishingFlags.length ? Math.max(15, 100 - walletReport.phishingFlags.length * 25) : 100) : null;
     const total = aScore != null && pScore != null ? Math.round(da.score * 0.45 + aScore * 0.35 + pScore * 0.2) : da.score;
     logHistory({
       kind: 'device',
-      title: '10초 통합 진단',
+      title: t('home.historyTitle'),
       score: total,
       level: levelOf(total),
-      note: `기기 ${da.score}${walletReport ? ` · 지갑 ${walletReport.score}` : ''}`,
+      note: walletReport
+        ? t('home.historyNoteWallet', { device: da.score, wallet: walletReport.score })
+        : t('home.historyNote', { device: da.score }),
     });
     const wait = Math.max(0, 1500 - (Date.now() - started));
     setTimeout(() => {
@@ -169,31 +176,32 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
             <IconButton
               name="bell"
               onPress={() => (pro ? go({ name: 'wallet', mode: 'watch' }) : openPro('alerts'))}
-              accessibilityLabel="실시간 감시 알림"
+              accessibilityLabel={t('watch.kinds')}
             />
-            <IconButton name="settings" onPress={() => go({ name: 'settings' })} accessibilityLabel="설정" />
+            <IconButton name="settings" onPress={() => go({ name: 'settings' })} accessibilityLabel={t('settings.title')} />
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 16, flexWrap: 'wrap' }}>
+        <View style={{ marginTop: 14 }}>
+          <ReadOnlyBadge />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
           <Pill
-            label={watch.enabled && pro ? '실시간 감시 ON' : '실시간 감시 OFF'}
+            label={watch.enabled && pro ? t('home.monitorOn') : t('home.monitorOff')}
             tone={watch.enabled && pro ? 'green' : 'neutral'}
             icon={watch.enabled && pro ? 'activity' : 'clock'}
           />
-          <Pill label="읽기 전용" tone="outline" icon="lock" />
-          <Pill label={deviceScanReal() ? '실기기 점검' : '웹 미리보기'} tone="outline" icon="scan" />
+          <Pill label={deviceScanReal() ? t('home.realDevice') : t('home.webPreview')} tone="outline" icon="scan" />
         </View>
 
-        <Text style={[T.display, { marginTop: 14 }]}>
-          내 폰과 지갑,{'\n'}지금 안전한가요?
-        </Text>
-        <Text style={[T.meta, { marginTop: 8, lineHeight: 18 }]}>
-          10초 진단 한 번으로 접근성 권한·원격제어 앱·지갑 승인·피싱 노출을 함께 확인합니다.
-        </Text>
+        <Text style={[T.display, { marginTop: 14 }]}>{t('home.headline')}</Text>
+        <Text style={[T.meta, { marginTop: 8, lineHeight: 18 }]}>{t('home.sub')}</Text>
 
-        <Pressable onPress={() => setSos(true)} focusable={false} accessibilityLabel="해킹·피싱 의심 시 긴급 대응" style={styles.sosBtn}>
-          <Text style={{ fontSize: 13, fontWeight: '800', color: '#FEE2E2', letterSpacing: -0.2 }}>🚨 해킹·피싱 의심 시 긴급 대응</Text>
+        <Pressable onPress={() => setSos(true)} focusable={false} accessibilityLabel={t('home.sos')} style={styles.sosBtn}>
+          <Text style={{ fontSize: 13, fontWeight: '800', color: '#FEE2E2', letterSpacing: -0.2 }} numberOfLines={1}>
+            {t('home.sos')}
+          </Text>
           <Icon name="chevronRight" size={14} color="#FCA5A5" strokeWidth={2.4} />
         </Pressable>
       </View>
@@ -203,10 +211,12 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         <View style={styles.heroGlow} pointerEvents="none" />
         <View style={{ padding: 18 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={[T.micro, { color: C.textSub }]}>종합 보안 점수</Text>
+            <Text style={[T.micro, { color: C.textSub }]}>{t('home.scoreKicker')}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <Icon name="clock" size={11} color={C.textFaint} />
-              <Text style={{ fontSize: 10.5, color: C.textFaint }}>{lastScan ? relTime(lastScan) : '아직 진단 전'}</Text>
+              <Text style={{ fontSize: 10.5, color: C.textFaint }}>
+                {lastScan ? relTime(lastScan, lang) : t('fmt.neverScanned')}
+              </Text>
             </View>
           </View>
 
@@ -216,45 +226,56 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
                 <Dot color={LEVEL[level].fg} />
                 <Text style={{ fontSize: 12, color: C.textSub }}>
-                  {actionCount > 0 ? `조치가 필요한 항목 ${actionCount}개` : '발견된 위험 항목이 없습니다'}
+                  {actionCount > 0 ? t('home.actionsNeeded', { n: actionCount }) : t('home.noRisk')}
                 </Text>
               </View>
             ) : (
-              <Text style={{ fontSize: 12, color: C.textFaint, marginTop: 4 }}>버튼 한 번이면 끝납니다</Text>
+              <Text style={{ fontSize: 12, color: C.textFaint, marginTop: 4 }}>{t('home.oneTap')}</Text>
             )}
           </View>
 
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 18 }}>
             <ScoreBar
-              label="기기"
+              label={t('home.barDevice')}
               score={dev?.score ?? 0}
               empty={!dev}
-              hint={dev ? `접근성 ${device?.accessibility.length ?? 0} · 원격 ${dev.stats.installedRemote}` : '진단 전'}
+              hint={
+                dev
+                  ? t('home.barDeviceHint', { acc: device?.accessibility.length ?? 0, remote: dev.stats.installedRemote })
+                  : t('home.notScanned')
+              }
             />
             <ScoreBar
-              label="지갑 승인"
+              label={t('home.barApprovals')}
               score={approvalScore ?? 0}
               empty={approvalScore == null}
-              hint={approvalScore != null ? `승인 ${lastWallet?.total ?? 0}건` : '지갑 미등록'}
+              hint={approvalScore != null ? t('home.barApprovalsHint', { n: lastWallet?.total ?? 0 }) : t('home.noWallet')}
             />
             <ScoreBar
-              label="피싱 노출"
+              label={t('home.barPhishing')}
               score={phishScore ?? 0}
               empty={phishScore == null}
-              hint={phishScore != null ? (phishScore === 100 ? '이력 없음' : '주의 주소') : '지갑 미등록'}
+              hint={
+                phishScore != null
+                  ? phishScore === 100
+                    ? t('home.barPhishingHint')
+                    : t('home.barPhishingFlag')
+                  : t('home.noWallet')
+              }
             />
           </View>
 
           <ScanButton
-            label={busy ? '진단 중…' : dev ? '다시 10초 진단' : '10초 보안 진단'}
-            sub={busy ? undefined : '기기 + 지갑 승인 + 피싱 평판'}
+            label={busy ? t('link.scanBusy') : dev ? t('home.scanAgain') : t('home.scan')}
+            sub={busy ? undefined : t('home.scanSub')}
             onPress={runScan}
             busy={busy}
             icon="scan"
           />
 
           {busy ? (
-            <View style={{ marginTop: 14, gap: 8 }}>              {STEPS.map((s, i) => {
+            <View style={{ marginTop: 14, gap: 8 }}>
+              {STEPS.map((s, i) => {
                 const done = step > i;
                 const now = step === i;
                 return (
@@ -275,7 +296,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                         <Dot color={now ? C.amberBright : C.textFaint} size={4} />
                       )}
                     </View>
-                    <Text style={{ fontSize: 11.5, color: done ? C.textSub : now ? C.text : C.textFaint }}>{s}</Text>
+                    <Text style={{ fontSize: 11.5, color: done ? C.textSub : now ? C.text : C.textFaint }}>{t(s)}</Text>
                   </View>
                 );
               })}
@@ -294,7 +315,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       {riskItems.length ? (
         <>
           <View style={{ paddingHorizontal: S.screenX }}>
-            <SectionTitle label="지금 조치할 것" right="전체 보기" onRight={() => go({ name: 'device' })} />
+            <SectionTitle label={t('home.fixTitle')} right={t('home.fixAll')} onRight={() => go({ name: 'device' })} />
           </View>
           <View style={{ paddingHorizontal: S.screenX, gap: 8 }}>
             {riskItems.map((it) => (
@@ -319,7 +340,11 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
 
       {/* 지갑 */}
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label="내 지갑" right={selected ? '승인 관리' : '지갑 추가'} onRight={() => go({ name: 'wallet' })} />
+        <SectionTitle
+          label={t('home.myWallet')}
+          right={selected ? t('home.manageApprovals') : t('home.addWallet')}
+          onRight={() => go({ name: 'wallet' })}
+        />
       </View>
       <View style={{ paddingHorizontal: S.screenX }}>
         {selected ? (
@@ -330,8 +355,8 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }}>
-                    {wallets.find((w) => w.address === selected.address)?.label ?? '내 지갑'}
+                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }} numberOfLines={1}>
+                    {wallets.find((w) => w.address === selected.address)?.label ?? t('home.walletFallback')}
                   </Text>
                   <Pill label={networkOf(selected.chainId).ticker} tone="outline" size="xs" />
                 </View>
@@ -340,19 +365,19 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
               {lastWallet && lastWallet.address.toLowerCase() === selected.address.toLowerCase() ? (
                 <View style={{ alignItems: 'flex-end', gap: 3 }}>
                   <Text style={{ fontSize: 15, fontWeight: '700', color: LEVEL[lastWallet.level].fg, fontVariant: ['tabular-nums'] }}>
-                    {lastWallet.score}점
+                    {t('home.scorePts', { n: lastWallet.score })}
                   </Text>
-                  <Text style={{ fontSize: 10, color: C.textFaint }}>승인 {lastWallet.total}건</Text>
+                  <Text style={{ fontSize: 10, color: C.textFaint }}>{t('home.approvalsShort', { n: lastWallet.total })}</Text>
                 </View>
               ) : (
-                <Btn label="스캔" small variant="outline" onPress={() => go({ name: 'wallet' })} />
+                <Btn label={t('home.scanSmall')} small variant="outline" onPress={() => go({ name: 'wallet' })} />
               )}
             </View>
             {lastWallet && lastWallet.findings.length ? (
               <View style={{ flexDirection: 'row', gap: 6, marginTop: 12 }}>
-                {lastWallet.dangerCount ? <Pill label={`위험 ${lastWallet.dangerCount}`} tone="red" size="xs" /> : null}
-                {lastWallet.warnCount ? <Pill label={`주의 ${lastWallet.warnCount}`} tone="amber" size="xs" /> : null}
-                <Pill label={`안전 ${lastWallet.safeCount}`} tone="green" size="xs" />
+                {lastWallet.dangerCount ? <Pill label={t('home.countHighRisk', { n: lastWallet.dangerCount })} tone="red" size="xs" /> : null}
+                {lastWallet.warnCount ? <Pill label={t('home.countWarn', { n: lastWallet.warnCount })} tone="amber" size="xs" /> : null}
+                <Pill label={t('home.countSafe', { n: lastWallet.safeCount })} tone="green" size="xs" />
               </View>
             ) : null}
           </Card>
@@ -363,10 +388,8 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                 <Icon name="plus" size={18} color={C.textSub} strokeWidth={2} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }}>지갑 주소를 등록하세요</Text>
-                <Text style={{ fontSize: 11, color: C.textFaint, marginTop: 2 }}>
-                  개인키·시드구문 없이 주소만으로 승인을 검사합니다
-                </Text>
+                <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }}>{t('home.addWalletTitle')}</Text>
+                <Text style={{ fontSize: 11, color: C.textFaint, marginTop: 2 }}>{t('home.addWalletBody')}</Text>
               </View>
               <Icon name="chevronRight" size={16} color={C.textFaint} />
             </View>
@@ -376,19 +399,19 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
 
       {/* 빠른 점검 */}
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label="바로 검사하기" />
+        <SectionTitle label={t('home.quickTitle')} />
       </View>
       <View style={{ paddingHorizontal: S.screenX, flexDirection: 'row', gap: 8 }}>
-        <QuickCard icon="link" label="스미싱 링크" meta="문자·URL" onPress={() => go({ name: 'protect', mode: 'link' })} />
-        <QuickCard icon="copy" label="송금 주소" meta="바꿔치기" onPress={() => go({ name: 'wallet', mode: 'compare' })} />
-        <QuickCard icon="mail" label="이메일·2FA" meta="유출 점검" onPress={() => go({ name: 'protect', mode: 'email' })} />
+        <QuickCard icon="link" label={t('home.quickLink')} meta={t('home.quickLinkMeta')} onPress={() => go({ name: 'protect', mode: 'link' })} />
+        <QuickCard icon="copy" label={t('home.quickAddress')} meta={t('home.quickAddressMeta')} onPress={() => go({ name: 'wallet', mode: 'compare' })} />
+        <QuickCard icon="mail" label={t('home.quickEmail')} meta={t('home.quickEmailMeta')} onPress={() => go({ name: 'protect', mode: 'email' })} />
       </View>
 
       {/* 기록 */}
       {history.length ? (
         <>
           <View style={{ paddingHorizontal: S.screenX }}>
-            <SectionTitle label="최근 진단" right="전체" onRight={() => go({ name: 'settings' })} />
+            <SectionTitle label={t('home.recentTitle')} right={t('home.recentAll')} onRight={() => go({ name: 'settings' })} />
           </View>
           <View style={{ paddingHorizontal: S.screenX }}>
             <Card pad={4}>
@@ -408,7 +431,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                               : 'shield'
                     }
                     title={h.title}
-                    sub={`${relTime(h.at)}${h.note ? ` · ${h.note}` : ''}`}
+                    sub={`${relTime(h.at, lang)}${h.note ? ` · ${h.note}` : ''}`}
                     right={
                       <Text style={{ fontSize: 13, fontWeight: '700', color: LEVEL[h.level].fg, fontVariant: ['tabular-nums'] }}>
                         {h.score}
@@ -423,23 +446,11 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       ) : null}
 
       <View style={{ paddingHorizontal: S.screenX, marginTop: 18, gap: 8 }}>
-        <Notice
-          icon="lock"
-          title="개인키·시드구문은 절대 요구하지 않습니다"
-          body="이 앱은 공개 지갑 주소만 조회합니다. 권한 회수(Revoke)도 앱 안에서 서명하지 않고 공식 Revoke.cash로 안내합니다."
-        />
-        {!wallets.length ? (
-          <Notice
-            icon="info"
-            tone="amber"
-            body="지갑을 등록하면 10초 진단에 승인 위험과 피싱 평판이 함께 들어갑니다. 무료로 1개까지 저장할 수 있습니다."
-          />
-        ) : null}
+        <Notice icon="lock" title={t('home.neverAskTitle')} body={t('home.neverAskBody')} />
+        {!wallets.length ? <Notice icon="info" tone="amber" body={t('home.addPrompt')} /> : null}
       </View>
 
-      <Text style={styles.disclaimer}>
-        GoPlus Security·mempool.space·공개 RPC 등 공개 데이터를 실시간 조회한 정보입니다. 자산 손실을 보상하지 않으며, 최종 확인은 지갑·거래소 공식 앱에서 하세요.
-      </Text>
+      <Text style={styles.disclaimer}>{t('home.disclaimer')}</Text>
 
       <SosModal visible={sos} onClose={() => setSos(false)} device={device} />
     </ScrollView>

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { C, FONT, LEVEL, S, T, levelOf, type RiskLevel } from '../theme';
+import { C, FONT, LEVEL, S, T, levelLabel, levelOf, type RiskLevel } from '../theme';
+import { useLang, useT } from '../lib/i18n';
 import { Icon, type IconName } from './Icon';
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -131,7 +132,8 @@ export function Pill({
 
 export function LevelPill({ level, size = 'sm' }: { level: RiskLevel; size?: 'xs' | 'sm' | 'md' }) {
   const tone: Tone = level === 'danger' ? 'red' : level === 'warn' ? 'amber' : 'green';
-  return <Pill label={LEVEL[level].ko} tone={tone} size={size} />;
+  const lang = useLang();
+  return <Pill label={levelLabel(lang, level)} tone={tone} size={size} />;
 }
 
 export function Btn({
@@ -236,6 +238,7 @@ export function SegmentedPills<T extends string>({
   onChange: (v: T) => void;
   scroll?: boolean;
 }) {
+  const tr = useT();
   return (
     <View style={[styles.segment, scroll && { alignSelf: 'stretch' }]}>
       {tabs.map((t) => {
@@ -244,7 +247,7 @@ export function SegmentedPills<T extends string>({
           <Pressable
             key={t.key}
             onPress={() => onChange(t.key)}
-            accessibilityLabel={`탭: ${t.label}`}
+            accessibilityLabel={tr('tabs.a11y', { label: t.label })}
             focusable={false}
             style={[styles.segmentItem, scroll && { flex: 1, alignItems: 'center' }, on && { backgroundColor: C.text }]}
           >
@@ -314,6 +317,8 @@ export function ScoreRing({
   color?: string;
   placeholder?: boolean;
 }) {
+  const t = useT();
+  const lang = useLang();
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const pct = placeholder ? 0 : Math.max(0, Math.min(100, score)) / 100;
@@ -355,7 +360,7 @@ export function ScoreRing({
         </Text>
       )}
       <Text style={{ fontSize: size * 0.085, fontWeight: '700', color: placeholder ? C.textFaint : fg, letterSpacing: 0.4, marginTop: 1 }}>
-        {placeholder ? '진단 전' : label ?? `${LEVEL[level].ko} · 100점 만점`}
+        {placeholder ? t('home.notScanned') : label ?? levelLabel(lang, level)}
       </Text>
       {caption ? (
         <Text style={{ fontSize: size * 0.075, color: C.textFaint, marginTop: 2 }} numberOfLines={1}>

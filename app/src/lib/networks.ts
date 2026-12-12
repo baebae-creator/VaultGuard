@@ -15,6 +15,7 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { sha512_256 } from '@noble/hashes/sha2';
 import { blake2b } from '@noble/hashes/blake2b';
+import { translate, type Lang } from './i18n';
 
 export type Family =
   | 'evm'
@@ -157,7 +158,11 @@ export const QUICK_NETS: NetId[] = ['eth', 'btc', 'sol', 'xrp'];
 export const APPROVE_NETS = NETWORKS.filter((n) => n.approve);
 export const ADDRESS_NETS = NETWORKS.filter((n) => !n.approve);
 
-export const capabilityLabel = (n: Network) => (n.approve ? 'Approve 스캔' : '주소·출금 점검');
+/** 화면 표기용 이름 — 영어권은 영문 코인명, 한국어권은 한글명. */
+export const netName = (n: Network, lang: Lang): string => (lang === 'ko' ? n.ko : n.en);
+
+export const capabilityLabel = (n: Network, lang: Lang = 'en') =>
+  translate(lang, n.approve ? 'net.capApprove' : 'net.capAddress');
 
 // ---------------------------------------------------------------------------
 // 인코딩 도구 (외부 의존성 없이 주소 검사에 필요한 것만)
@@ -542,14 +547,14 @@ export const explorerUrl = (netId: string, address: string): string | null => {
 };
 
 /** 트론 USDT처럼 '어느 네트워크의 토큰인지'를 사람이 읽을 수 있게. */
-export const networkNote = (n: Network): string => {
-  if (n.token) return 'ERC-20 토큰 · 지갑 주소로 검사';
-  if (n.family === 'evm' && n.approve) return 'EVM · 승인(Approve) 스캔';
-  if (n.family === 'evm') return 'EVM · 주소 평판 점검';
-  if (n.id === 'sol') return 'SOL · 위임(Delegate) 스캔';
-  if (n.id === 'trx') return 'TRX · TRC-20 승인';
-  if (n.approve) return 'Approve 스캔';
-  return 'Approve 없음 · 주소·출금 점검';
+export const networkNote = (n: Network, lang: Lang = 'en'): string => {
+  if (n.token) return translate(lang, 'net.token');
+  if (n.family === 'evm' && n.approve) return translate(lang, 'net.evmApprove');
+  if (n.family === 'evm') return translate(lang, 'net.evmRep');
+  if (n.id === 'sol') return translate(lang, 'net.sol');
+  if (n.id === 'trx') return translate(lang, 'net.trx');
+  if (n.approve) return translate(lang, 'net.approve');
+  return translate(lang, 'net.noApprove');
 };
 
 /** 짧게 보여 줄 주소 */

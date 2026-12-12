@@ -5,6 +5,7 @@
  */
 import { keccak_256 } from '@noble/hashes/sha3';
 import { detectNetwork, isValidAddress, networkOf, type NetId } from './networks';
+import { translate, type Key, type Lang } from './i18n';
 
 const HEX = /^0x[0-9a-fA-F]{40}$/;
 
@@ -91,7 +92,8 @@ const normalize = (netId: string | null, a: string) => {
 };
 
 /** 두 주소를 비교해 '주소 바꿔치기' 위험을 판정한다. 모든 지원 코인에서 동작한다. */
-export function compareAddresses(originalRaw: string, pastedRaw: string): AddressCompare {
+export function compareAddresses(originalRaw: string, pastedRaw: string, lang: Lang = 'en'): AddressCompare {
+  const T = (k: Key, vars?: Record<string, string | number>) => translate(lang, k, vars);
   const original = originalRaw.trim();
   const pasted = pastedRaw.trim();
   const od = detectNetwork(original);
@@ -120,45 +122,44 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
   const similarity = Math.round((same / length) * 100);
   const firstDiff = diffIndexes.length ? diffIndexes[0] : null;
 
-  const netLabel = (id: NetId | null) => (id ? `${networkOf(id).ko}(${networkOf(id).ticker})` : '알 수 없는 형식');
+  const netLabel = (id: NetId | null) =>
+    id ? `${lang === 'ko' ? networkOf(id).ko : networkOf(id).en}(${networkOf(id).ticker})` : T('cmp.unknownNet');
   const reasons: string[] = [];
   let level: AddressCompare['level'] = 'safe';
-  let headline = '같은 주소입니다';
+  let headline = T('cmp.headEqual');
 
   if (!originalNet || !pastedNet) {
     level = 'danger';
-    headline = '주소 형식을 알아보지 못했습니다';
-    reasons.push(
-      `${netLabel(originalNet)} · ${netLabel(pastedNet)} — 지원하는 30개 코인 형식과 맞지 않습니다. 복사가 잘렸는지 확인하세요.`,
-    );
+    headline = T('cmp.headUnknown');
+    reasons.push(T('cmp.rUnknown', { a: netLabel(originalNet), b: netLabel(pastedNet) }));
   } else if (!sameNet) {
     level = 'danger';
-    headline = '서로 다른 네트워크의 주소입니다';
-    reasons.push(`${netLabel(originalNet)} 주소와 ${netLabel(pastedNet)} 주소입니다. 같은 코인 주소인지 다시 확인하세요.`);
+    headline = T('cmp.headOtherNet');
+    reasons.push(T('cmp.rOtherNet', { a: netLabel(originalNet), b: netLabel(pastedNet) }));
   } else if (!equal) {
     level = 'danger';
-    headline = '주소가 원본과 다릅니다';
-    reasons.push('송금 전에 반드시 원본 주소를 다시 확인하세요. 클립보드 하이재킹(주소 바꿔치기)의 전형적인 형태입니다.');
+    headline = T('cmp.headDiffers');
+    reasons.push(T('cmp.rDiffers'));
     if (samePrefix && sameSuffix) {
-      reasons.push('앞 6자리와 뒤 4자리가 같습니다 — 사람이 눈으로 구분하기 어렵게 만든 유사 주소일 가능성이 높습니다.');
+      reasons.push(T('cmp.rLookalike'));
     } else if (similarity >= 90) {
-      reasons.push(`두 주소가 ${similarity}% 일치합니다. 한두 글자만 바뀐 유사 주소입니다.`);
+      reasons.push(T('cmp.rSimilar', { n: similarity }));
     }
-    reasons.push(`차이가 나는 첫 글자: ${firstDiff != null ? `${firstDiff + 1}번째` : '없음'}`);
+    reasons.push(
+      T('cmp.rFirstDiff', { pos: firstDiff != null ? T('cmp.posChar', { n: firstDiff + 1 }) : T('cmp.posNone') }),
+    );
   } else {
     if (checksumMismatch) {
       level = 'warn';
-      headline = '주소는 같지만 체크섬 오류';
-      reasons.push('대소문자 체크섬(EIP-55)이 어긋납니다. 주소 자체는 같지만, 입력 과정에서 글자가 바뀌었을 수 있습니다.');
+      headline = T('cmp.headChecksum');
+      reasons.push(T('cmp.rChecksum'));
     } else {
-      headline = '같은 주소입니다';
-      reasons.push(`${netLabel(originalNet)} 주소로 인식했고 원본과 붙여넣은 주소가 일치합니다.`);
+      headline = T('cmp.headEqual');
+      reasons.push(T('cmp.rEqualNet', { net: netLabel(originalNet) }));
       if (pastedChecksum === 'no-case') {
-        reasons.push('EVM 주소에 체크섬 표기(대소문자)가 없습니다. 지갑이 흔히 내보내는 형태이며 비교에는 영향이 없습니다.');
+        reasons.push(T('cmp.rNoCase'));
       } else if (pastedChecksum === 'native') {
-        reasons.push(
-          '주소 형식 검사를 통과했습니다. 체크섬 포함 여부는 코인마다 다릅니다(비트코인 Bech32·트론 Base58Check는 포함, 솔라나는 길이·문자 집합 검사).',
-        );
+        reasons.push(T('cmp.rNative'));
       }
     }
   }

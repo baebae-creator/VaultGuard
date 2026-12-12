@@ -7,21 +7,23 @@ import * as NavigationBar from 'expo-navigation-bar';
 import { ProModal } from './src/components/ProModal';
 import { Icon, type IconName } from './src/components/Icon';
 import { C } from './src/theme';
-import { StoreProvider } from './src/store';
+import { StoreProvider, useStore } from './src/store';
 import { padBottomOf, padTopOf, useSafeInsets } from './src/lib/insets';
 import { configurePush } from './src/lib/push';
+import { useT, type Key } from './src/lib/i18n';
 import { isTab, type Route, type Tab } from './src/nav';
 import { HomeScreen } from './src/screens/Home';
 import { WalletScreen } from './src/screens/Wallet';
 import { DeviceScreen } from './src/screens/Device';
 import { ProtectScreen } from './src/screens/Protect';
 import { SettingsScreen } from './src/screens/Settings';
+import { Onboarding } from './src/screens/Onboarding';
 
-const TABS: { key: Tab; label: string; icon: IconName }[] = [
-  { key: 'home', label: '홈', icon: 'home' },
-  { key: 'wallet', label: '지갑', icon: 'wallet' },
-  { key: 'device', label: '기기', icon: 'phone' },
-  { key: 'protect', label: '보호', icon: 'shield' },
+const TABS: { key: Tab; label: Key; icon: IconName }[] = [
+  { key: 'home', label: 'tabs.home', icon: 'home' },
+  { key: 'wallet', label: 'tabs.wallet', icon: 'wallet' },
+  { key: 'device', label: 'tabs.device', icon: 'phone' },
+  { key: 'protect', label: 'tabs.protect', icon: 'shield' },
 ];
 
 // 웹에서 입력·버튼에 브라우저 기본 포커스 테두리가 생기지 않게 한다(앱은 터치 우선).
@@ -36,6 +38,8 @@ function Shell() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [stack, setStack] = useState<Route[]>([]);
   const { width } = useWindowDimensions();
+  const { onboarded } = useStore();
+  const t = useT();
   // 상단 = 상태바·컷아웃, 하단 = 내비게이션 바(3버튼·제스처). 기종·회전·키보드 변화에 다시 측정된다.
   const insets = useSafeInsets();
   const padTop = padTopOf(insets.top);
@@ -57,10 +61,22 @@ function Shell() {
     });
   }, []);
 
-  const tab = (t: Tab) => () => {
+  const tab = (key: Tab) => () => {
     setStack([]);
-    setRoute({ name: t });
+    setRoute({ name: key });
   };
+
+  // 첫 실행 온보딩 — 본 화면과 같은 SafeArea 안에서 그린다.
+  if (!onboarded) {
+    return (
+      <View style={styles.page}>
+        <View style={[styles.shell, width > 560 && styles.shellWide]}>
+          <StatusBar style="light" />
+          <Onboarding />
+        </View>
+      </View>
+    );
+  }
 
   const content = (() => {
     switch (route.name) {
@@ -87,18 +103,19 @@ function Shell() {
         <View style={{ flex: 1, paddingBottom: isTab(route) ? 0 : padBottom }}>{content}</View>
         {isTab(route) ? (
           <View style={[styles.tabbar, { paddingBottom: padBottom }]}>
-            {TABS.map((t) => {
-              const on = currentTab === t.key;
+            {TABS.map((item) => {
+              const on = currentTab === item.key;
+              const label = t(item.label);
               return (
                 <Pressable
-                  key={t.key}
-                  onPress={tab(t.key)}
+                  key={item.key}
+                  onPress={tab(item.key)}
                   style={styles.tab}
                   hitSlop={4}
                   focusable={false}
-                  accessibilityLabel={`탭: ${t.label}`}
+                  accessibilityLabel={t('tabs.a11y', { label })}
                 >
-                  <Icon name={t.icon} size={22} color={on ? C.greenBright : C.textFaint} strokeWidth={on ? 2.1 : 1.8} />
+                  <Icon name={item.icon} size={22} color={on ? C.greenBright : C.textFaint} strokeWidth={on ? 2.1 : 1.8} />
                   <Text
                     style={{
                       fontSize: 10,
@@ -108,7 +125,7 @@ function Shell() {
                       color: on ? C.text : C.textFaint,
                     }}
                   >
-                    {t.label}
+                    {label}
                   </Text>
                   {on ? <View style={styles.tabDot} /> : null}
                 </Pressable>

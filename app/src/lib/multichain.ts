@@ -10,10 +10,12 @@
  *  · 그 외(카르다노·수이·폴카도트·모네로·ICP·파일코인): 주소 형식 검사만.
  *    이때는 live=false 로 돌려주고 화면은 "온체인 실시간 조회 연결 준비 중"이라고 정확히 쓴다.
  */
+import { translate, type Lang } from './i18n';
 import type { RiskLevel } from '../theme';
 import { getJson } from './http';
+import { relTime as relTimeFmt } from './format';
 import { networkOf, shortAddr, type NetId, type Network } from './networks';
-import { fetchAddressRisk, scanWallet, type ApprovalFinding, type ChainId, type WalletReport } from './goplus';
+import { BEHAVIOR_CODES, fetchAddressRisk, scanWallet, type ApprovalFinding, type ChainId, type WalletReport } from './goplus';
 
 // ---------------------------------------------------------------------------
 // 공통 타입
@@ -70,18 +72,7 @@ const fmtNum = (n: number, digits = 4): string => {
   return n.toPrecision(3);
 };
 
-const relTime = (ms?: number): string => {
-  if (!ms || !Number.isFinite(ms)) return '';
-  const diff = Date.now() - ms;
-  if (diff < 0) return '방금';
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return '방금';
-  if (m < 60) return `${m}분 전`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}시간 전`;
-  const d = Math.floor(h / 24);
-  return `${d}일 전`;
-};
+const relTime = (ms: number | undefined, lang: Lang): string => (ms ? relTimeFmt(ms, lang) : '');
 
 const trimAmount = (s: string, max = 14) => (s.length > max ? s.slice(0, max) : s);
 
@@ -128,8 +119,12 @@ interface GpSolToken {
 
 const SOL_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
 
-async function solRpc<T>(method: string, params: unknown[]): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  let last = '네트워크에 연결하지 못했습니다';
+async function solRpc<T>(
+  method: string,
+  params: unknown[],
+  lang: Lang,
+): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  let last = translate(lang, 'mc.sol.rpcFail');
   for (const url of SOL_RPCS) {
     try {
       const res = await fetch(url, {
@@ -162,7 +157,7 @@ const TOKEN_PROGRAMS = [
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
 ];
 
-async function scanSolana(address: string): Promise<WalletReport> {
+async function scanSolana(address: string, lang: Lang): Promise<WalletReport> {
   const base: WalletReport = {
     kind: 'wallet',
     address,
@@ -179,18 +174,18 @@ async function scanSolana(address: string): Promise<WalletReport> {
     findings: [],
     phishing: null,
     phishingFlags: [],
-    note: 'SOL · 토큰 위임(Delegate) 스캔',
+    note: translate(lang, 'mc.sol.note'),
   };
 
   const [bal, ...acctResults] = await Promise.all([
-    solRpc<{ value: number }>('getBalance', [address]),
+    solRpc<{ value: number }>('getBalance', [address], lang),
     ...TOKEN_PROGRAMS.map((programId) =>
-      solRpc<{ value: SolTokenAccount[] }>('getTokenAccountsByOwner', [address, { programId }, { encoding: 'jsonParsed' }]),
+      solRpc<{ value: SolTokenAccount[] }>('getTokenAccountsByOwner', [address, { programId }, { encoding: 'jsonParsed' }], lang),
     ),
   ]);
 
   if (!bal.ok) {
-    return { ...base, error: '솔라나 RPC 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.' };
+    return { ...base, error: translate(lang, 'mc.sol.rpcFail') };
   }
 
   const accounts: SolTokenAccount[] = [];
@@ -209,20 +204,17 @@ async function scanSolana(address: string): Promise<WalletReport> {
     // 토큰 계정·위임 조회가 실패했는데 '0건'이라고 단정하면 거짓 안심이 된다.
     findings.push({
       id: 'sol-token-unknown',
-      tokenSymbol: '확인 불가',
-      tokenName: 'SPL 토큰 계정 조회 실패',
+      tokenSymbol: translate(lang, 'mc.sol.unknownSymbol'),
+      tokenName: translate(lang, 'mc.sol.unknownName'),
       tokenAddress: '',
       spender: '',
-      spenderName: '공개 RPC 응답 없음',
+      spenderName: translate(lang, 'mc.sol.noRpc'),
       spenderTag: null,
-      amountText: '미확인',
+      amountText: translate(lang, 'mc.sol.unconfirmed'),
       unlimited: false,
       level: 'warn',
       deduct: 10,
-      reasons: [
-        '공개 Solana RPC가 토큰 계정 조회(getTokenAccountsByOwner)를 거부해 위임(Delegate) 여부를 확인하지 못했습니다.',
-        '이 결과는 “위임 없음”이 아닙니다. 잠시 후 다시 조회하거나 팬텀·솔플레어의 승인된 앱 목록을 직접 확인하세요.',
-      ],
+      reasons: [translate(lang, 'mc.sol.unknownR1'), translate(lang, 'mc.sol.unknownR2')],
       malicious: false,
       verified: false,
       doubt: false,
@@ -247,19 +239,16 @@ async function scanSolana(address: string): Promise<WalletReport> {
     findings.push({
       id: `sol-${a.pubkey}`,
       tokenSymbol: shortAddr(mint, 4),
-      tokenName: 'SPL 토큰 위임',
+      tokenName: translate(lang, 'mc.sol.delegateName'),
       tokenAddress: mint,
       spender: info.delegate,
       spenderName: shortAddr(info.delegate, 6),
-      spenderTag: '위임 주소',
-      amountText: delegated ? trimAmount(fmtNum(delegated)) : '위임됨',
+      spenderTag: translate(lang, 'mc.sol.delegateTag'),
+      amountText: delegated ? trimAmount(fmtNum(delegated)) : translate(lang, 'mc.sol.delegated'),
       unlimited: false,
       level: 'warn',
       deduct: 10,
-      reasons: [
-        '이 토큰 계정의 위임(delegate) 권한이 다른 주소에 열려 있습니다. 위임받은 주소는 승인 한도까지 토큰을 가져갈 수 있습니다.',
-        '해제: 팬텀 → 설정 → 승인된 앱, 솔플레어 → 설정 → 승인된 앱에서 연결을 해제하세요.',
-      ],
+      reasons: [translate(lang, 'mc.sol.delegateR1'), translate(lang, 'mc.sol.delegateR2')],
       malicious: false,
       verified: true,
       doubt: false,
@@ -294,22 +283,22 @@ async function scanSolana(address: string): Promise<WalletReport> {
     let level: RiskLevel = 'safe';
     let deduct = 0;
     if (r.non_transferable === '1') {
-      bad.push('전송이 막힌 토큰(양도 불가)');
+      bad.push(translate(lang, 'mc.sol.riskNonTransferable'));
       level = 'danger';
       deduct = 25;
     }
     if (r.balance_mutable_authority?.status === '1') {
-      bad.push('발행자가 잔액을 임의로 바꿀 수 있음');
+      bad.push(translate(lang, 'mc.sol.riskMutable'));
       level = 'danger';
       deduct = Math.max(deduct, 25);
     }
     if (r.freezable?.status === '1') {
-      bad.push('발행자가 계정을 동결할 수 있음');
+      bad.push(translate(lang, 'mc.sol.riskFreeze'));
       if (level !== 'danger') level = 'warn';
       deduct = Math.max(deduct, 10);
     }
     if (r.mintable?.status === '1' && level === 'safe') {
-      bad.push('발행 권한이 남아 있어 수량이 늘어날 수 있음');
+      bad.push(translate(lang, 'mc.sol.riskMint'));
       level = 'warn';
       deduct = 8;
     }
@@ -317,12 +306,12 @@ async function scanSolana(address: string): Promise<WalletReport> {
     findings.push({
       id: `sol-token-${g.mint}`,
       tokenSymbol: sym,
-      tokenName: '보유 SPL 토큰',
+      tokenName: translate(lang, 'mc.sol.tokenName'),
       tokenAddress: g.mint,
       spender: g.mint,
-      spenderName: '토큰 발행자',
+      spenderName: translate(lang, 'mc.sol.issuer'),
       spenderTag: 'GoPlus',
-      amountText: '보유 중',
+      amountText: translate(lang, 'mc.sol.held'),
       unlimited: false,
       level,
       deduct,
@@ -349,9 +338,11 @@ async function scanSolana(address: string): Promise<WalletReport> {
     warnCount: warn,
     safeCount: findings.filter((f) => f.level === 'safe').length,
     findings,
-    note: tokensUnknown
-      ? `SOL 잔액 ${fmtNum(sol)} SOL · 토큰 계정 조회 실패 — 위임 여부 미확인`
-      : `SOL 잔액 ${fmtNum(sol)} SOL · SPL 토큰 계정 ${accounts.length}개 · 위임 ${delegates}건`,
+    note: translate(lang, tokensUnknown ? 'mc.sol.summaryUnknown' : 'mc.sol.summaryOk', {
+      bal: fmtNum(sol),
+      n: accounts.length,
+      d: delegates,
+    }),
     balanceText: `${fmtNum(sol)} SOL`,
   };
 }
@@ -378,7 +369,7 @@ interface TronApproveRow {
   approve_type?: string;
 }
 
-async function scanTron(address: string): Promise<WalletReport> {
+async function scanTron(address: string, lang: Lang): Promise<WalletReport> {
   const base: WalletReport = {
     kind: 'wallet',
     address,
@@ -395,7 +386,7 @@ async function scanTron(address: string): Promise<WalletReport> {
     findings: [],
     phishing: null,
     phishingFlags: [],
-    note: 'TRX · TRC-20 승인 스캔',
+    note: translate(lang, 'mc.trx.note'),
   };
 
   const [acct, approvals] = await Promise.all([
@@ -405,7 +396,7 @@ async function scanTron(address: string): Promise<WalletReport> {
     ),
   ]);
 
-  if (!acct.ok) return { ...base, error: '트론 공개 노드 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.' };
+  if (!acct.ok) return { ...base, error: translate(lang, 'mc.trx.rpcFail') };
 
   const a = acct.data.data?.[0];
   const trx = (a?.balance ?? 0) / 1e6;
@@ -418,19 +409,16 @@ async function scanTron(address: string): Promise<WalletReport> {
     findings.push({
       id: `trx-${spender || i}`,
       tokenSymbol: row.token_symbol || (token ? shortAddr(token, 4) : 'TRC-20'),
-      tokenName: row.token_name || 'TRC-20 승인',
+      tokenName: row.token_name || translate(lang, 'mc.trx.tokenName'),
       tokenAddress: token || spender,
       spender: spender || '—',
-      spenderName: spender ? shortAddr(spender, 6) : '확인 필요',
+      spenderName: spender ? shortAddr(spender, 6) : translate(lang, 'mc.trx.needsCheck'),
       spenderTag: row.approve_type ?? null,
-      amountText: amount ? trimAmount(amount) : '승인됨',
+      amountText: amount ? trimAmount(amount) : translate(lang, 'mc.trx.approved'),
       unlimited: /^(unlimited|max|115792089237316195423570985008687907853269984665640564039457584007913129639935)$/i.test(amount.trim()),
       level: 'warn',
       deduct: 8,
-      reasons: [
-        'TRC-20 승인은 승인받은 컨트랙트가 해당 토큰을 대신 옮길 수 있게 합니다.',
-        '해제: TronScan → 지갑 연결 → Approvals에서 Revoke 하세요.',
-      ],
+      reasons: [translate(lang, 'mc.trx.r1'), translate(lang, 'mc.trx.r2')],
       malicious: false,
       verified: true,
       doubt: false,
@@ -451,8 +439,8 @@ async function scanTron(address: string): Promise<WalletReport> {
     safeCount: 0,
     findings,
     balanceText: `${fmtNum(trx)} TRX`,
-    note: `TRX 잔액 ${fmtNum(trx)} TRX · TRC-20 승인 ${findings.length}건`,
-    error: approvals.ok ? undefined : '트론 승인 목록(TronScan)을 불러오지 못했습니다. 잔액만 확인했습니다.',
+    note: translate(lang, 'mc.trx.summary', { bal: fmtNum(trx), n: findings.length }),
+    error: approvals.ok ? undefined : translate(lang, 'mc.trx.approvalsFail'),
   };
 }
 
@@ -471,7 +459,7 @@ interface MempoolTx {
   vout?: { scriptpubkey_address?: string; value?: number }[];
 }
 
-async function scanBitcoin(address: string): Promise<AddressReport> {
+async function scanBitcoin(address: string, lang: Lang): Promise<AddressReport> {
   const net = networkOf('btc');
   const base: AddressReport = {
     kind: 'address',
@@ -484,7 +472,7 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: net.approve ? '' : '비트코인은 구조상 Approve(무제한 승인) 권한이 없습니다. 주소 잔액과 최근 출입금만 확인합니다.',
+    note: net.approve ? '' : translate(lang, 'mc.btc.note'),
   };
 
   const [info, txs] = await Promise.all([
@@ -492,7 +480,7 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
     getJson<MempoolTx[]>(`https://mempool.space/api/address/${address}/txs`),
   ]);
 
-  if (!info.ok) return { ...base, error: 'mempool.space 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.' };
+  if (!info.ok) return { ...base, error: translate(lang, 'mc.btc.error') };
 
   const s = info.data.chain_stats;
   const m = info.data.mempool_stats;
@@ -515,11 +503,14 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
         if (addr.toLowerCase() === address.toLowerCase()) inn += v.value ?? 0;
         else if (addr) peers.add(addr);
       }
-      const when = t.status?.block_time ? new Date(t.status.block_time * 1000).toISOString().slice(0, 10) : '확인 대기';
+      const when = t.status?.block_time
+        ? new Date(t.status.block_time * 1000).toISOString().slice(0, 10)
+        : translate(lang, 'mc.pending');
+      const many = translate(lang, 'mc.multiAddr');
       if (out > inn) {
-        recent.push({ dir: 'out', amount: `${fmtNum((out - inn) / 1e8)} BTC`, counter: [...peers][0] ? shortAddr([...peers][0], 5) : '여러 주소', when, hash: t.txid });
+        recent.push({ dir: 'out', amount: `${fmtNum((out - inn) / 1e8)} BTC`, counter: [...peers][0] ? shortAddr([...peers][0], 5) : many, when, hash: t.txid });
       } else if (inn > out) {
-        recent.push({ dir: 'in', amount: `${fmtNum((inn - out) / 1e8)} BTC`, counter: [...peers][0] ? shortAddr([...peers][0], 5) : '여러 주소', when, hash: t.txid });
+        recent.push({ dir: 'in', amount: `${fmtNum((inn - out) / 1e8)} BTC`, counter: [...peers][0] ? shortAddr([...peers][0], 5) : many, when, hash: t.txid });
       }
     }
   }
@@ -527,8 +518,8 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
   if (m.tx_count > 0) {
     findings.push({
       id: 'btc-pending',
-      label: `확인 대기 중인 거래 ${m.tx_count}건`,
-      detail: '아직 블록에 들어가지 않은 거래가 있습니다. 입금은 신뢰 확인(보통 1~3 블록) 후에 처리하세요.',
+      label: translate(lang, 'mc.pendingTitle', { n: m.tx_count }),
+      detail: translate(lang, 'mc.btc.pendingDetail'),
       level: 'warn',
       deduct: 8,
     });
@@ -538,17 +529,17 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
   if (balance === 0 && s.tx_count > 0) {
     findings.push({
       id: 'btc-empty',
-      label: '잔액 0 — 출금된 주소',
-      detail: '과거 거래가 있는데 현재 잔액이 없습니다. 본인이 보낸 것이 맞는지, 지갑 앱의 거래 내역과 대조하세요.',
+      label: translate(lang, 'mc.emptyTitle'),
+      detail: translate(lang, 'mc.emptyDetail'),
       level: 'warn',
       deduct: 15,
     });
   }
-  if (lastOut && lastOut.when === '확인 대기') {
+  if (lastOut && lastOut.when === translate(lang, 'mc.pending')) {
     findings.push({
       id: 'btc-out-pending',
-      label: '최근 출금이 아직 확인되지 않음',
-      detail: '본인이 보내지 않은 출금이라면 즉시 지갑 앱에서 취소·차단 방법을 확인하세요(RBF가 켜진 거래만 수수료를 올려 무효화할 수 있습니다).',
+      label: translate(lang, 'mc.btc.pendingOutTitle'),
+      detail: translate(lang, 'mc.btc.pendingOutDetail'),
       level: 'warn',
       deduct: 12,
     });
@@ -556,8 +547,8 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
   if (s.tx_count === 0 && m.tx_count === 0) {
     findings.push({
       id: 'btc-unused',
-      label: '아직 거래가 없는 주소',
-      detail: '이 주소로는 아직 입금·출금 기록이 없습니다. 새 지갑 주소라면 정상입니다.',
+      label: translate(lang, 'mc.unusedTitle'),
+      detail: translate(lang, 'mc.unusedDetail'),
       level: 'safe',
       deduct: 0,
     });
@@ -570,7 +561,7 @@ async function scanBitcoin(address: string): Promise<AddressReport> {
     score,
     level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
     balanceText: `${fmtNum(balance)} BTC`,
-    balanceSub: `전체 수령 ${fmtNum(received)} BTC · 전체 출금 ${fmtNum(sent)} BTC`,
+    balanceSub: translate(lang, 'mc.receivedSub', { r: fmtNum(received), s: fmtNum(sent), unit: 'BTC' }),
     receivedText: `${fmtNum(received)} BTC`,
     sentText: `${fmtNum(sent)} BTC`,
     txCount: s.tx_count,
@@ -594,7 +585,7 @@ interface BcAddress {
   error?: string;
 }
 
-async function scanBlockcypher(netId: NetId, address: string): Promise<AddressReport> {
+async function scanBlockcypher(netId: NetId, address: string, lang: Lang): Promise<AddressReport> {
   const net = networkOf(netId);
   const coin = netId === 'doge' ? 'doge' : netId === 'ltc' ? 'ltc' : 'bch';
   const unit = net.ticker;
@@ -610,11 +601,11 @@ async function scanBlockcypher(netId: NetId, address: string): Promise<AddressRe
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: `${net.ko}는 구조상 Approve(무제한 승인) 권한이 없습니다. 주소 잔액과 최근 출입금만 확인합니다.`,
+    note: translate(lang, 'mc.chain.note', { net: lang === 'ko' ? net.ko : net.en }),
   };
   const r = await getJson<BcAddress>(`https://api.blockcypher.com/v1/${coin}/main/addrs/${address}?limit=10`);
-  if (!r.ok) return { ...base, error: 'BlockCypher 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.' };
-  if (r.data.error) return { ...base, error: `주소를 찾을 수 없습니다 (${r.data.error})` };
+  if (!r.ok) return { ...base, error: translate(lang, 'mc.bc.error') };
+  if (r.data.error) return { ...base, error: translate(lang, 'mc.bc.notFound', { error: r.data.error }) };
 
   const balance = (r.data.balance ?? 0) / div;
   const received = (r.data.total_received ?? 0) / div;
@@ -623,15 +614,15 @@ async function scanBlockcypher(netId: NetId, address: string): Promise<AddressRe
     dir: t.value >= 0 ? 'in' : 'out',
     amount: `${fmtNum(Math.abs(t.value) / div)} ${unit}`,
     counter: t.tx_hash.slice(0, 10),
-    when: t.confirmed ? new Date(t.confirmed).toISOString().slice(0, 10) : '확인 대기',
+    when: t.confirmed ? new Date(t.confirmed).toISOString().slice(0, 10) : translate(lang, 'mc.pending'),
     hash: t.tx_hash,
   }));
   const findings: AddressFinding[] = [];
   if ((r.data.unconfirmed_n_tx ?? 0) > 0) {
     findings.push({
       id: `${netId}-pending`,
-      label: `확인 대기 중인 거래 ${r.data.unconfirmed_n_tx}건`,
-      detail: '아직 블록에 들어가지 않은 거래가 있습니다. 입금은 확인 후 처리하세요.',
+      label: translate(lang, 'mc.pendingTitle', { n: r.data.unconfirmed_n_tx ?? 0 }),
+      detail: translate(lang, 'mc.btc.pendingDetail'),
       level: 'warn',
       deduct: 8,
     });
@@ -639,14 +630,14 @@ async function scanBlockcypher(netId: NetId, address: string): Promise<AddressRe
   if (balance === 0 && (r.data.n_tx ?? 0) > 0) {
     findings.push({
       id: `${netId}-empty`,
-      label: '잔액 0 — 출금된 주소',
-      detail: '과거 거래가 있는데 잔액이 없습니다. 본인이 보낸 것이 맞는지 지갑 내역과 대조하세요.',
+      label: translate(lang, 'mc.emptyTitle'),
+      detail: translate(lang, 'mc.bc.emptyDetail'),
       level: 'warn',
       deduct: 12,
     });
   }
   if (!r.data.n_tx) {
-    findings.push({ id: `${netId}-unused`, label: '아직 거래가 없는 주소', detail: '새 지갑 주소라면 정상입니다.', level: 'safe', deduct: 0 });
+    findings.push({ id: `${netId}-unused`, label: translate(lang, 'mc.unusedTitle'), detail: translate(lang, 'mc.blankDetail'), level: 'safe', deduct: 0 });
   }
   const score = Math.max(0, 100 - findings.reduce((sum, f) => sum + f.deduct, 0));
   return {
@@ -655,7 +646,7 @@ async function scanBlockcypher(netId: NetId, address: string): Promise<AddressRe
     score,
     level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
     balanceText: `${fmtNum(balance)} ${unit}`,
-    balanceSub: `전체 수령 ${fmtNum(received)} · 전체 출금 ${fmtNum(sent)} ${unit}`,
+    balanceSub: translate(lang, 'mc.receivedSub', { r: fmtNum(received), s: fmtNum(sent), unit }),
     receivedText: `${fmtNum(received)} ${unit}`,
     sentText: `${fmtNum(sent)} ${unit}`,
     txCount: r.data.n_tx,
@@ -678,7 +669,7 @@ interface XrpTx {
   hash?: string;
 }
 
-async function scanXrp(address: string): Promise<AddressReport> {
+async function scanXrp(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'xrp',
@@ -690,7 +681,7 @@ async function scanXrp(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'XRP는 Approve(무제한 승인) 권한이 없는 계정형 원장입니다. 잔액·최근 거래와 "신뢰선(Trust Line)"만 확인합니다.',
+    note: translate(lang, 'mc.xrp.note'),
   };
   const post = async <T,>(body: unknown): Promise<T | null> => {
     try {
@@ -712,7 +703,7 @@ async function scanXrp(address: string): Promise<AddressReport> {
       params: [{ account: address, ledger_index_min: -1, ledger_index_max: -1, limit: 6, binary: false }],
     }),
   ]);
-  if (!info) return { ...base, error: 'XRP 원장(ripplecluster)에 연결하지 못했습니다.' };
+  if (!info) return { ...base, error: translate(lang, 'mc.xrp.error') };
   if (info.result?.account_data == null) {
     return {
       ...base,
@@ -721,8 +712,8 @@ async function scanXrp(address: string): Promise<AddressReport> {
       findings: [
         {
           id: 'xrp-unfunded',
-          label: '아직 활성화되지 않은 주소',
-          detail: 'XRP 원장에 계정이 없습니다. 최소 1 XRP를 받아야 계정이 활성화됩니다(예약금 1 XRP).',
+          label: translate(lang, 'mc.xrp.unfundedTitle'),
+          detail: translate(lang, 'mc.xrp.unfundedDetail'),
           level: 'safe',
           deduct: 0,
         },
@@ -740,7 +731,7 @@ async function scanXrp(address: string): Promise<AddressReport> {
         dir: out ? ('out' as const) : ('in' as const),
         amount: `${fmtNum(amt)} XRP`,
         counter: shortAddr((out ? d.Destination : d.Account) ?? '—', 4),
-        when: d.date ? relTime((d.date + 946684800) * 1000) : '',
+        when: d.date ? relTime((d.date + 946684800) * 1000, lang) : '',
         hash: t.hash,
       };
     })
@@ -751,14 +742,14 @@ async function scanXrp(address: string): Promise<AddressReport> {
     score: 100,
     level: 'safe',
     balanceText: `${fmtNum(xrp)} XRP`,
-    balanceSub: `계정 시퀀스 ${info.result.account_data.Sequence} · 예약금 1 XRP 포함`,
+    balanceSub: translate(lang, 'mc.xrp.summary', { n: info.result.account_data.Sequence }),
     txCount: recent.length,
     recent,
     findings: [
       {
         id: 'xrp-none',
-        label: '승인(Approve) 권한 없음',
-        detail: 'XRP에는 토큰 무제한 승인 개념이 없습니다. 대신 신뢰선(Trust Line)을 맺은 발행 자산만 확인하세요.',
+        label: translate(lang, 'mc.noApprovalTitle'),
+        detail: translate(lang, 'mc.xrp.noApprovalDetail'),
         level: 'safe',
         deduct: 0,
       },
@@ -786,7 +777,7 @@ interface StellarPayment {
   transaction_hash?: string;
 }
 
-async function scanStellar(address: string): Promise<AddressReport> {
+async function scanStellar(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'xlm',
@@ -798,7 +789,7 @@ async function scanStellar(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'XLM은 Approve(무제한 승인) 권한이 없습니다. 잔액·최근 입출금과 신뢰선(Trustline)을 확인합니다.',
+    note: translate(lang, 'mc.xlm.note'),
   };
   const [acc, pay] = await Promise.all([
     getJson<StellarAccount>(`https://horizon.stellar.org/accounts/${address}`),
@@ -813,11 +804,11 @@ async function scanStellar(address: string): Promise<AddressReport> {
         live: true,
         balanceText: '0 XLM',
         findings: [
-          { id: 'xlm-unfunded', label: '아직 활성화되지 않은 주소', detail: '스텔라 원장에 계정이 없습니다. 최소 1 XLM을 받아야 계정이 생깁니다.', level: 'safe', deduct: 0 },
+          { id: 'xlm-unfunded', label: translate(lang, 'mc.xlm.unfundedTitle'), detail: translate(lang, 'mc.xlm.unfundedDetail'), level: 'safe', deduct: 0 },
         ],
       };
     }
-    return { ...base, error: '스텔라 Horizon 응답을 받지 못했습니다.' };
+    return { ...base, error: translate(lang, 'mc.xlm.error') };
   }
   const native = acc.data.balances?.find((b) => b.asset_type === 'native');
   const xlm = Number(native?.balance ?? 0);
@@ -826,21 +817,21 @@ async function scanStellar(address: string): Promise<AddressReport> {
     dir: p.to === address ? 'in' : 'out',
     amount: `${p.amount ?? ''} ${p.asset_code ?? 'XLM'}`.trim(),
     counter: shortAddr((p.to === address ? p.from : p.to) ?? '—', 4),
-    when: p.created_at ? relTime(new Date(p.created_at).getTime()) : '',
+    when: p.created_at ? relTime(new Date(p.created_at).getTime(), lang) : '',
     hash: p.transaction_hash,
   }));
   return {
     ...base,
     live: true,
     balanceText: `${fmtNum(xlm)} XLM`,
-    balanceSub: others.length ? `신뢰선 자산 ${others.length}종` : '신뢰선 없음',
+    balanceSub: others.length ? translate(lang, 'mc.xlm.trustlines', { n: others.length }) : translate(lang, 'mc.xlm.noTrustlines'),
     txCount: recent.length,
     recent,
     findings: [
       {
         id: 'xlm-info',
-        label: '승인(Approve) 권한 없음',
-        detail: '스텔라는 토큰 승인 대신 신뢰선(Trustline)으로 자산을 받습니다. 모르는 발행자의 신뢰선은 만들지 마세요.',
+        label: translate(lang, 'mc.noApprovalTitle'),
+        detail: translate(lang, 'mc.xlm.noApprovalDetail'),
         level: 'safe',
         deduct: 0,
       },
@@ -861,7 +852,7 @@ interface TonAccount {
   interfaces?: string[];
 }
 
-async function scanTon(address: string): Promise<AddressReport> {
+async function scanTon(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'ton',
@@ -873,17 +864,17 @@ async function scanTon(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'TON은 Approve(무제한 승인) 권한이 없습니다. 잔액과 계정 상태를 확인합니다.',
+    note: translate(lang, 'mc.ton.note'),
   };
   const r = await getJson<TonAccount>(`https://tonapi.io/v2/accounts/${encodeURIComponent(address)}`);
-  if (!r.ok) return { ...base, error: 'TON API(tonapi.io) 응답을 받지 못했습니다.' };
+  if (!r.ok) return { ...base, error: translate(lang, 'mc.ton.error') };
   const ton = (r.data.balance ?? 0) / 1e9;
   const findings: AddressFinding[] = [];
   if (r.data.is_scam) {
-    findings.push({ id: 'ton-scam', label: '스캠으로 신고된 주소', detail: 'tonapi가 이 주소를 스캠으로 표시합니다. 송금하지 마세요.', level: 'danger', deduct: 60 });
+    findings.push({ id: 'ton-scam', label: translate(lang, 'mc.ton.scamTitle'), detail: translate(lang, 'mc.ton.scamDetail'), level: 'danger', deduct: 60 });
   }
   if (r.data.status === 'uninit') {
-    findings.push({ id: 'ton-uninit', label: '아직 초기화되지 않은 계정', detail: '입금 전에는 계정이 활성화되지 않은 상태입니다. 새 지갑이면 정상입니다.', level: 'safe', deduct: 0 });
+    findings.push({ id: 'ton-uninit', label: translate(lang, 'mc.ton.uninitTitle'), detail: translate(lang, 'mc.ton.uninitDetail'), level: 'safe', deduct: 0 });
   }
   const score = Math.max(0, 100 - findings.reduce((s, f) => s + f.deduct, 0));
   return {
@@ -892,7 +883,11 @@ async function scanTon(address: string): Promise<AddressReport> {
     score,
     level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
     balanceText: `${fmtNum(ton)} TON`,
-    balanceSub: [r.data.name, r.data.is_wallet ? '지갑' : '컨트랙트', r.data.last_activity ? `최근 활동 ${relTime(r.data.last_activity * 1000)}` : '']
+    balanceSub: [
+      r.data.name,
+      r.data.is_wallet ? translate(lang, 'mc.ton.wallet') : translate(lang, 'mc.ton.contract'),
+      r.data.last_activity ? translate(lang, 'mc.ton.lastActive', { time: relTime(r.data.last_activity * 1000, lang) }) : '',
+    ]
       .filter(Boolean)
       .join(' · '),
     findings,
@@ -917,7 +912,7 @@ interface HbarTx {
   transfers?: { account: string; amount: number }[];
 }
 
-async function scanHbar(address: string): Promise<AddressReport> {
+async function scanHbar(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'hbar',
@@ -929,15 +924,29 @@ async function scanHbar(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'HBAR은 Approve(무제한 승인) 권한이 없습니다. 잔액과 최근 이체만 확인합니다.',
+    note: translate(lang, 'mc.hbar.note'),
   };
   const [acc, txs] = await Promise.all([
     getJson<HbarAccount>(`https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/${address}`),
     getJson<{ transactions?: HbarTx[] }>(`https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/${address}/transactions?limit=6&order=desc`),
   ]);
   if (!acc.ok) {
-    if (acc.status === 404) return { ...base, live: true, balanceText: '0 HBAR', findings: [{ id: 'hbar-unfunded', label: '존재하지 않는 계정', detail: '이 ID의 계정이 없습니다. 주소를 다시 확인하세요.', level: 'warn', deduct: 20 }] };
-    return { ...base, error: '헤데라 미러 노드 응답을 받지 못했습니다.' };
+    if (acc.status === 404)
+      return {
+        ...base,
+        live: true,
+        balanceText: '0 HBAR',
+        findings: [
+          {
+            id: 'hbar-unfunded',
+            label: translate(lang, 'mc.hbar.unfundedTitle'),
+            detail: translate(lang, 'mc.hbar.unfundedDetail'),
+            level: 'warn',
+            deduct: 20,
+          },
+        ],
+      };
+    return { ...base, error: translate(lang, 'mc.hbar.error') };
   }
   const hbar = (acc.data.balance?.balance ?? 0) / 1e8;
   const recent: TxRow[] = (txs.ok ? txs.data.transactions ?? [] : []).slice(0, 6).map((t) => {
@@ -946,12 +955,19 @@ async function scanHbar(address: string): Promise<AddressReport> {
       dir: net >= 0 ? 'in' : 'out',
       amount: `${fmtNum(Math.abs(net) / 1e8)} HBAR`,
       counter: (t.transfers ?? []).find((x) => x.account !== address)?.account ?? '—',
-      when: t.consensus_timestamp ? relTime(Number(t.consensus_timestamp.split('.')[0]) * 1000) : '',
+      when: t.consensus_timestamp ? relTime(Number(t.consensus_timestamp.split('.')[0]) * 1000, lang) : '',
       hash: t.transaction_id,
     };
   });
   const findings: AddressFinding[] = [];
-  if (acc.data.deleted) findings.push({ id: 'hbar-deleted', label: '삭제된 계정', detail: '이 계정은 삭제되었습니다. 송금하지 마세요.', level: 'danger', deduct: 50 });
+  if (acc.data.deleted)
+    findings.push({
+      id: 'hbar-deleted',
+      label: translate(lang, 'mc.hbar.deletedTitle'),
+      detail: translate(lang, 'mc.hbar.deletedDetail'),
+      level: 'danger',
+      deduct: 50,
+    });
   const score = Math.max(0, 100 - findings.reduce((s, f) => s + f.deduct, 0));
   return {
     ...base,
@@ -959,7 +975,11 @@ async function scanHbar(address: string): Promise<AddressReport> {
     score,
     level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
     balanceText: `${fmtNum(hbar)} HBAR`,
-    balanceSub: acc.data.created_timestamp ? `생성 ${new Date(Number(acc.data.created_timestamp.split('.')[0]) * 1000).toISOString().slice(0, 10)}` : undefined,
+    balanceSub: acc.data.created_timestamp
+      ? translate(lang, 'mc.hbar.created', {
+          date: new Date(Number(acc.data.created_timestamp.split('.')[0]) * 1000).toISOString().slice(0, 10),
+        })
+      : undefined,
     recent,
     findings,
   };
@@ -973,7 +993,7 @@ interface NearAccount {
   error?: { cause?: { name?: string }; message?: string };
 }
 
-async function scanNear(address: string): Promise<AddressReport> {
+async function scanNear(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'near',
@@ -985,7 +1005,7 @@ async function scanNear(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'NEAR는 Approve(무제한 승인) 권한이 없습니다. 잔액과 계정 상태를 확인합니다.',
+    note: translate(lang, 'mc.near.note'),
   };
   try {
     const res = await fetch('https://rpc.mainnet.near.org', {
@@ -995,7 +1015,20 @@ async function scanNear(address: string): Promise<AddressReport> {
     });
     const json = (await res.json()) as NearAccount;
     if (!res.ok || json.error) {
-      return { ...base, live: true, balanceText: '0 NEAR', findings: [{ id: 'near-unfunded', label: '존재하지 않는 계정', detail: '이 계정은 아직 생성되지 않았습니다.', level: 'warn', deduct: 15 }] };
+      return {
+        ...base,
+        live: true,
+        balanceText: '0 NEAR',
+        findings: [
+          {
+            id: 'near-unfunded',
+            label: translate(lang, 'mc.near.unfundedTitle'),
+            detail: translate(lang, 'mc.near.unfundedDetail'),
+            level: 'warn',
+            deduct: 15,
+          },
+        ],
+      };
     }
     const near = Number(json.result?.amount ?? 0) / 1e24;
     const isContract = json.result?.code_hash && json.result.code_hash !== '11111111111111111111111111111111';
@@ -1003,11 +1036,19 @@ async function scanNear(address: string): Promise<AddressReport> {
       ...base,
       live: true,
       balanceText: `${fmtNum(near)} NEAR`,
-      balanceSub: `${isContract ? '컨트랙트 계정' : '일반 계정'} · 저장소 ${fmtNum((json.result?.storage_usage ?? 0) / 1000)}KB`,
-      findings: [{ id: 'near-info', label: '승인(Approve) 권한 없음', detail: 'NEAR에는 ERC-20식 무제한 승인이 없습니다. 대신 액세스 키(FullAccess) 권한에 주의하세요.', level: 'safe', deduct: 0 }],
+      balanceSub: `${isContract ? translate(lang, 'mc.near.contractAccount') : translate(lang, 'mc.near.normalAccount')} · ${translate(lang, 'mc.near.storage', { n: fmtNum((json.result?.storage_usage ?? 0) / 1000) })}`,
+      findings: [
+        {
+          id: 'near-info',
+          label: translate(lang, 'mc.noApprovalTitle'),
+          detail: translate(lang, 'mc.near.noApprovalDetail'),
+          level: 'safe',
+          deduct: 0,
+        },
+      ],
     };
   } catch {
-    return { ...base, error: 'NEAR RPC에 연결하지 못했습니다.' };
+    return { ...base, error: translate(lang, 'mc.near.error') };
   }
 }
 
@@ -1019,7 +1060,7 @@ interface AptResource {
   data?: { coin?: { value?: string } };
 }
 
-async function scanAptos(address: string): Promise<AddressReport> {
+async function scanAptos(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'apt',
@@ -1031,13 +1072,13 @@ async function scanAptos(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'APT는 Approve(무제한 승인) 권한이 없습니다. 잔액과 계정 상태를 확인합니다.',
+    note: translate(lang, 'mc.apt.note'),
   };
   const [acc, res] = await Promise.all([
     getJson<{ sequence_number?: string }>(`https://fullnode.mainnet.aptoslabs.com/v1/accounts/${address}`),
     getJson<AptResource[]>(`https://fullnode.mainnet.aptoslabs.com/v1/accounts/${address}/resources`),
   ]);
-  if (!acc.ok) return { ...base, error: '앱토스 노드 응답을 받지 못했습니다.' };
+  if (!acc.ok) return { ...base, error: translate(lang, 'mc.apt.error') };
   let octas = 0;
   if (res.ok) {
     for (const r of res.data) if (r.type === '0x1::coin::CoinStore<0x1::aptos_coin::AptosCoin>') octas = Number(r.data?.coin?.value ?? 0);
@@ -1046,15 +1087,23 @@ async function scanAptos(address: string): Promise<AddressReport> {
     ...base,
     live: true,
     balanceText: `${fmtNum(octas / 1e8)} APT`,
-    balanceSub: `시퀀스 ${acc.data.sequence_number ?? '0'} · 계정 존재`,
-    findings: [{ id: 'apt-info', label: '승인(Approve) 권한 없음', detail: '앱토스에는 ERC-20식 무제한 승인이 없습니다.', level: 'safe', deduct: 0 }],
+    balanceSub: translate(lang, 'mc.apt.summary', { n: acc.data.sequence_number ?? '0' }),
+    findings: [
+      {
+        id: 'apt-info',
+        label: translate(lang, 'mc.noApprovalTitle'),
+        detail: translate(lang, 'mc.apt.noApprovalDetail'),
+        level: 'safe',
+        deduct: 0,
+      },
+    ],
   };
 }
 
 // ---------------------------------------------------------------------------
 // 비체인 — thor REST
 // ---------------------------------------------------------------------------
-async function scanVet(address: string): Promise<AddressReport> {
+async function scanVet(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'vet',
@@ -1066,24 +1115,32 @@ async function scanVet(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'VET는 Approve(무제한 승인) 권한이 없습니다. 잔액·에너지를 확인합니다.',
+    note: translate(lang, 'mc.vet.note'),
   };
   const r = await getJson<{ balance?: string; energy?: string }>(`https://mainnet.vechain.org/accounts/${address}`);
-  if (!r.ok) return { ...base, error: '비체인 노드 응답을 받지 못했습니다.' };
+  if (!r.ok) return { ...base, error: translate(lang, 'mc.vet.error') };
   const wei = r.data.balance ? parseInt(r.data.balance, 16) : 0;
   return {
     ...base,
     live: true,
     balanceText: `${fmtNum(wei / 1e18)} VET`,
-    balanceSub: `에너지 ${fmtNum(parseInt(r.data.energy ?? '0x0', 16) / 1e18)} VTHO`,
-    findings: [{ id: 'vet-info', label: '승인(Approve) 권한 없음', detail: '비체인은 ERC-20식 무제한 승인을 쓰지 않습니다.', level: 'safe', deduct: 0 }],
+    balanceSub: translate(lang, 'mc.vet.energy', { n: fmtNum(parseInt(r.data.energy ?? '0x0', 16) / 1e18) }),
+    findings: [
+      {
+        id: 'vet-info',
+        label: translate(lang, 'mc.noApprovalTitle'),
+        detail: translate(lang, 'mc.vet.noApprovalDetail'),
+        level: 'safe',
+        deduct: 0,
+      },
+    ],
   };
 }
 
 // ---------------------------------------------------------------------------
 // 알고랜드 — algonode indexer REST
 // ---------------------------------------------------------------------------
-async function scanAlgo(address: string): Promise<AddressReport> {
+async function scanAlgo(address: string, lang: Lang): Promise<AddressReport> {
   const base: AddressReport = {
     kind: 'address',
     netId: 'algo',
@@ -1095,27 +1152,49 @@ async function scanAlgo(address: string): Promise<AddressReport> {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: 'ALGO는 Approve(무제한 승인) 권한이 없습니다. 잔액을 확인합니다.',
+    note: translate(lang, 'mc.algo.note'),
   };
   const r = await getJson<{ amount?: number; status?: string; 'min-balance'?: number }>(`https://mainnet-api.algonode.cloud/v2/accounts/${address}`);
   if (!r.ok) {
-    if (r.status === 404) return { ...base, live: true, balanceText: '0 ALGO', findings: [{ id: 'algo-unfunded', label: '존재하지 않는 계정', detail: '이 주소의 계정이 없습니다.', level: 'warn', deduct: 12 }] };
-    return { ...base, error: '알고랜드 노드 응답을 받지 못했습니다.' };
+    if (r.status === 404)
+      return {
+        ...base,
+        live: true,
+        balanceText: '0 ALGO',
+        findings: [
+          {
+            id: 'algo-unfunded',
+            label: translate(lang, 'mc.algo.unfundedTitle'),
+            detail: translate(lang, 'mc.algo.unfundedDetail'),
+            level: 'warn',
+            deduct: 12,
+          },
+        ],
+      };
+    return { ...base, error: translate(lang, 'mc.algo.error') };
   }
   const algo = (r.data.amount ?? 0) / 1e6;
   return {
     ...base,
     live: true,
     balanceText: `${fmtNum(algo)} ALGO`,
-    balanceSub: `최소 잔액 ${fmtNum((r.data['min-balance'] ?? 0) / 1e6)} ALGO · ${r.data.status ?? ''}`.trim(),
-    findings: [{ id: 'algo-info', label: '승인(Approve) 권한 없음', detail: '알고랜드는 ERC-20식 무제한 승인을 쓰지 않습니다.', level: 'safe', deduct: 0 }],
+    balanceSub: `${translate(lang, 'mc.algo.minBalance', { n: fmtNum((r.data['min-balance'] ?? 0) / 1e6) })} · ${r.data.status ?? ''}`.trim(),
+    findings: [
+      {
+        id: 'algo-info',
+        label: translate(lang, 'mc.noApprovalTitle'),
+        detail: translate(lang, 'mc.algo.noApprovalDetail'),
+        level: 'safe',
+        deduct: 0,
+      },
+    ],
   };
 }
 
 // ---------------------------------------------------------------------------
 // 형식만 지원하는 코인
 // ---------------------------------------------------------------------------
-function formatOnly(net: Network, address: string): AddressReport {
+function formatOnly(net: Network, address: string, lang: Lang): AddressReport {
   return {
     kind: 'address',
     netId: net.id,
@@ -1127,24 +1206,28 @@ function formatOnly(net: Network, address: string): AddressReport {
     recent: [],
     findings: [],
     phishingFlags: [],
-    note: `${net.ko}(${net.ticker})는 주소 형식 검사·송금 주소 대조를 지원합니다. 온체인 실시간 잔액 조회는 연결 준비 중입니다.`,
+    note: translate(lang, 'mc.format.note', { net: lang === 'ko' ? net.ko : net.en, ticker: net.ticker }),
   };
 }
 
 // ---------------------------------------------------------------------------
 // 디스패치
 // ---------------------------------------------------------------------------
-export async function scanNetwork(netId: string, address: string): Promise<ScanReport> {
+export async function scanNetwork(netId: string, address: string, lang: Lang = 'en'): Promise<ScanReport> {
   const net = networkOf(netId);
   const a = address.trim();
   if (net.family === 'evm' && net.approve && net.goPlus) {
-    const r = await scanWallet(net.goPlus as ChainId, a, net.id);
+    const r = await scanWallet(net.goPlus as ChainId, a, net.id, lang);
     return { ...r, netId: net.id, live: true };
   }
   if (net.family === 'evm' && net.live === 'goplusAddress' && net.goPlus) {
     // GoPlus 승인 API가 없는 EVM 체인(Optimism·Avalanche·ETC) → 주소 평판만 정직하게 조회
     const risk = await fetchAddressRisk(net.goPlus as ChainId, a);
-    const flags = risk ? Object.entries(risk).filter(([k, v]) => v === '1' && k !== 'contract_address').map(([k]) => k.replace(/_/g, ' ')) : [];
+    const flags = risk
+      ? Object.entries(risk)
+          .filter(([k, v]) => v === '1' && k !== 'contract_address')
+          .map(([k]) => (BEHAVIOR_CODES.has(k) ? translate(lang, `gp.behavior.${k}` as Parameters<typeof translate>[1]) : k.replace(/_/g, ' ')))
+      : [];
     const score = flags.length ? Math.max(10, 100 - flags.length * 25) : 100;
     return {
       kind: 'address',
@@ -1156,41 +1239,55 @@ export async function scanNetwork(netId: string, address: string): Promise<ScanR
       level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
       recent: [],
       findings: flags.length
-        ? flags.map((f, i) => ({ id: `gp-${i}`, label: `평판 위험 · ${f}`, detail: 'GoPlus 공개 평판 데이터에 위험 신호가 있습니다. 송금·연결을 피하세요.', level: 'danger' as RiskLevel, deduct: 25 }))
-        : [{ id: 'gp-ok', label: '평판 위험 신호 없음', detail: 'GoPlus 공개 평판 데이터에서 악성·피싱 이력이 발견되지 않았습니다.', level: 'safe' as RiskLevel, deduct: 0 }],
+        ? flags.map((f, i) => ({
+            id: `gp-${i}`,
+            label: translate(lang, 'mc.gp.riskTitle', { flag: f }),
+            detail: translate(lang, 'mc.gp.riskDetail'),
+            level: 'danger' as RiskLevel,
+            deduct: 25,
+          }))
+        : [
+            {
+              id: 'gp-ok',
+              label: translate(lang, 'mc.gp.okTitle'),
+              detail: translate(lang, 'mc.gp.okDetail'),
+              level: 'safe' as RiskLevel,
+              deduct: 0,
+            },
+          ],
       phishingFlags: flags,
-      note: `${net.ko}는 GoPlus 승인 API를 제공하지 않아 주소 평판만 조회했습니다. 이 체인의 잔액·승인 실시간 조회는 연결 준비 중입니다.`,
+      note: translate(lang, 'mc.gp.note', { net: lang === 'ko' ? net.ko : net.en }),
     };
   }
   switch (net.id) {
     case 'sol':
-      return scanSolana(a);
+      return scanSolana(a, lang);
     case 'trx':
-      return scanTron(a);
+      return scanTron(a, lang);
     case 'btc':
-      return scanBitcoin(a);
+      return scanBitcoin(a, lang);
     case 'doge':
     case 'ltc':
     case 'bch':
-      return scanBlockcypher(net.id, a);
+      return scanBlockcypher(net.id, a, lang);
     case 'xrp':
-      return scanXrp(a);
+      return scanXrp(a, lang);
     case 'xlm':
-      return scanStellar(a);
+      return scanStellar(a, lang);
     case 'ton':
-      return scanTon(a);
+      return scanTon(a, lang);
     case 'hbar':
-      return scanHbar(a);
+      return scanHbar(a, lang);
     case 'near':
-      return scanNear(a);
+      return scanNear(a, lang);
     case 'apt':
-      return scanAptos(a);
+      return scanAptos(a, lang);
     case 'vet':
-      return scanVet(a);
+      return scanVet(a, lang);
     case 'algo':
-      return scanAlgo(a);
+      return scanAlgo(a, lang);
     default:
-      return formatOnly(net, a);
+      return formatOnly(net, a, lang);
   }
 }
 

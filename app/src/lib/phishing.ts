@@ -8,6 +8,7 @@
  *
  * 링크를 클릭하지 않는다. 문자열만 읽는다.
  */
+import { translate, type Key, type Lang } from './i18n';
 import type { RiskLevel } from '../theme';
 import { getJson } from './http';
 
@@ -245,7 +246,6 @@ export async function lookupDomain(domain: string): Promise<DomainInfo | null> {
       const card = Array.isArray(vcard) && Array.isArray(vcard[1]) ? (vcard[1] as unknown[][]) : [];
       const fn = card.find((row) => Array.isArray(row) && row[0] === 'fn');
       if (fn && Array.isArray(fn) && typeof fn[3] === 'string') registrar = fn[3];
-      if (!registrar) registrar = '등록기관 확인됨';
       break;
     }
   }
@@ -300,7 +300,7 @@ export function smishingKeywords(text: string): string[] {
   return SMISHING_KEYWORDS.filter((k) => t.includes(k.toLowerCase())).slice(0, 6);
 }
 
-async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null> {
+async function analyzeLink(raw: string, text: string, lang: Lang): Promise<LinkCheck | null> {
   const u = safeUrl(raw);
   if (!u) return null;
   const host = u.hostname.toLowerCase();
@@ -350,89 +350,99 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
   const lookalike = ipLiteral ? null : lookalikeOf(domain);
 
   const info = ipLiteral ? null : await lookupDomain(domain);
+  const T = (k: Key, vars?: Record<string, string | number>) => translate(lang, k, vars);
 
   const reasons: string[] = [];
   const evidence: LinkEvidence[] = [];
   let score = 100;
 
-  evidence.push({ k: '도메인', v: domain, bad: suspiciousTld || punycode });
-  evidence.push({ k: '연결 방식', v: u.protocol === 'https:' ? 'HTTPS (암호화)' : 'HTTP (암호화 없음)', bad: u.protocol !== 'https:' });
+  evidence.push({ k: T('link.evidenceDomain'), v: domain, bad: suspiciousTld || punycode });
+  evidence.push({
+    k: T('link.evidenceProtocol'),
+    v: u.protocol === 'https:' ? T('link.evidenceHttps') : T('link.evidenceHttp'),
+    bad: u.protocol !== 'https:',
+  });
 
   if (info && !info.notFound && info.ageDays != null) {
     const days = info.ageDays;
-    const v = days < 1 ? '오늘 등록' : days < 365 ? `${days}일 전 등록` : `${Math.floor(days / 365)}년 ${Math.floor((days % 365) / 30)}개월 전 등록`;
-    evidence.push({ k: '도메인 나이', v, bad: days < 90 });
+    const v =
+      days < 1
+        ? T('ph.age.today')
+        : days < 365
+          ? T('ph.age.days', { n: days })
+          : T('ph.age.years', { y: Math.floor(days / 365), m: Math.floor((days % 365) / 30) });
+    evidence.push({ k: T('link.evidenceAge'), v, bad: days < 90 });
     if (days < 30) {
       score -= 45;
-      reasons.push(`도메인을 만든 지 ${days}일밖에 되지 않았습니다. 정상 기관·은행은 새 도메인으로 문자를 보내지 않습니다.`);
+      reasons.push(T('ph.reason.newDomain', { n: days }));
     } else if (days < 90) {
       score -= 30;
-      reasons.push(`도메인 등록 ${days}일 — 최근에 만들어진 사이트입니다.`);
+      reasons.push(T('ph.reason.young90', { n: days }));
     } else if (days < 365) {
       score -= 12;
-      reasons.push(`도메인 등록 1년 미만(${days}일)입니다.`);
+      reasons.push(T('ph.reason.underYear', { n: days }));
     }
-    if (info.registrar) evidence.push({ k: '등록기관', v: info.registrar });
+    if (info.registrar) evidence.push({ k: T('link.evidenceRegistrar'), v: info.registrar });
   } else if (info?.notFound) {
     score -= 25;
-    reasons.push('등록 정보가 없는 도메인입니다. 이미 폐쇄됐거나 위조된 주소일 수 있습니다.');
-    evidence.push({ k: '도메인 나이', v: '등록 정보 없음', bad: true });
+    reasons.push(T('ph.reason.notFound'));
+    evidence.push({ k: T('link.evidenceAge'), v: T('link.evidenceAgeNone'), bad: true });
   } else {
     score -= 5;
-    evidence.push({ k: '도메인 나이', v: '조회 불가(패턴으로 평가)', bad: false });
+    evidence.push({ k: T('link.evidenceAge'), v: T('link.evidenceAgeFail'), bad: false });
   }
 
   if (!ipLiteral && u.protocol !== 'https:') {
     score -= 12;
-    reasons.push('HTTPS가 아닌 HTTP 주소입니다. 입력한 내용이 암호화되지 않고 전송됩니다.');
+    reasons.push(T('ph.reason.noHttps'));
   }
   if (shortener) {
     score -= 18;
-    reasons.push('단축URL입니다. 실제 목적지를 숨기므로 문자로 받은 단축링크는 열지 않는 것이 안전합니다.');
-    evidence.push({ k: '단축URL', v: '예 — 실제 주소 숨김', bad: true });
+    reasons.push(T('ph.reason.shortener'));
+    evidence.push({ k: T('link.evidenceShort'), v: T('link.evidenceShortYes'), bad: true });
   }
   if (punycode) {
     score -= 30;
-    reasons.push('푸니코드(xn--) 도메인입니다. 비슷하게 생긴 다른 문자로 유명 사이트를 흉내 낼 수 있습니다.');
+    reasons.push(T('ph.reason.punycode'));
   }
   if (suspiciousTld) {
     score -= 20;
-    reasons.push(`스미싱에 자주 쓰이는 최상위 도메인(.${tld})입니다.`);
+    reasons.push(T('ph.reason.tld', { tld }));
   }
   if (ipLiteral) {
     score -= 30;
-    reasons.push('도메인이 아니라 IP 주소로 접속하는 링크입니다. 정상 서비스는 거의 쓰지 않습니다.');
+    reasons.push(T('ph.reason.ip'));
   }
   if (u.username || raw.includes('@') && /@.*\//.test(raw)) {
     score -= 25;
-    reasons.push('주소에 @가 들어 있습니다. @ 앞부분은 무시되고 뒤 주소로 연결되는 위장 기법입니다.');
+    reasons.push(T('ph.reason.at'));
   }
   if (brand) {
     score -= 28;
-    reasons.push(`'${brand}' 이름을 넣었지만 공식 도메인이 아닙니다. 기관 사칭 가능성이 높습니다.`);
-    evidence.push({ k: '브랜드 사칭', v: `${brand} (공식 도메인 아님)`, bad: true });
+    reasons.push(T('ph.reason.brand', { brand }));
+    evidence.push({ k: T('link.evidenceBrand'), v: T('link.evidenceBrandVal', { brand }), bad: true });
   }
   // 2년 넘게 운영된 도메인은 우연히 이름이 비슷한 정상 사이트일 수 있어 덜 깎는다.
   const oldDomain = (info?.ageDays ?? 0) > 730;
   if (lookalike && !brand) {
     score -= oldDomain ? 12 : 35;
-    reasons.push(`공식 주소 ${lookalike} 와 한두 글자만 다른 유사 도메인입니다. 대표적인 사칭 수법입니다.`);
-    evidence.push({ k: '유사 도메인', v: `${lookalike} 흉내`, bad: true });
+    reasons.push(T(oldDomain ? 'ph.reason.lookalikeWeak' : 'ph.reason.lookalike', { official: lookalike }));
+    evidence.push({ k: T('link.evidenceLookalike'), v: T('link.evidenceLookalikeVal', { official: lookalike }), bad: true });
   } else if (lookalike) {
     score -= 10;
-    evidence.push({ k: '유사 도메인', v: `${lookalike} 흉내`, bad: true });
+    evidence.push({ k: T('link.evidenceLookalike'), v: T('link.evidenceLookalikeVal', { official: lookalike }), bad: true });
   }
   if (cleanHost.length > 32) {
     score -= 8;
-    reasons.push('도메인이 비정상적으로 깁니다. 눈에 띄지 않게 진짜 주소를 뒤에 붙이는 수법입니다.');
+    reasons.push(T('ph.reason.long'));
   }
   if (keywordHits.length) {
     score -= Math.min(24, keywordHits.length * 6);
-    reasons.push(`문자에 스미싱 단어가 있습니다: ${keywordHits.join(', ')}`);
+    reasons.push(T('ph.reason.keywords', { words: keywordHits.join(', ') }));
   }
 
   if (!reasons.length) {
-    reasons.push('등록된 지 오래된 도메인이고, 단축·위장·사칭 패턴이 발견되지 않았습니다.');
+    reasons.push(T('ph.reason.clean'));
   }
 
   score = Math.max(0, Math.min(100, Math.round(score)));
@@ -457,10 +467,11 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
 }
 
 /** 붙여넣은 문자·링크 전체를 검사한다. */
-export async function analyzeText(input: string): Promise<TextCheck> {
+export async function analyzeText(input: string, lang: Lang = 'en'): Promise<TextCheck> {
+  const T = (k: Key, vars?: Record<string, string | number>) => translate(lang, k, vars);
   const urls = extractUrls(input);
   // 링크 여러 개의 도메인 조회를 동시에 한다(순차로 하면 최대 3×9초).
-  const links = (await Promise.all(urls.map((u) => analyzeLink(u, input)))).filter(
+  const links = (await Promise.all(urls.map((u) => analyzeLink(u, input, lang)))).filter(
     (l): l is LinkCheck => l !== null,
   );
   const keywords = smishingKeywords(input);
@@ -473,15 +484,13 @@ export async function analyzeText(input: string): Promise<TextCheck> {
 
   let summary: string;
   if (!urls.length) {
-    summary = keywords.length
-      ? '링크는 없지만 스미싱에 자주 쓰이는 단어가 있습니다. 보낸 사람을 다른 경로로 확인하세요.'
-      : '링크를 찾지 못했습니다. http:// 또는 도메인이 포함된 문자를 붙여넣어 주세요.';
+    summary = keywords.length ? T('ph.summary.noLinkKeywords') : T('ph.summary.noLink');
   } else if (score >= 80) {
-    summary = '뚜렷한 위험 신호가 없습니다. 그래도 링크를 누르기 전에 보낸 사람이 맞는지 확인하세요.';
+    summary = T('ph.summary.safe');
   } else if (score >= 55) {
-    summary = '주의가 필요한 링크입니다. 결제·로그인·인증번호 입력은 하지 마세요.';
+    summary = T('ph.summary.warn');
   } else {
-    summary = '위험도가 높습니다. 링크를 열지 말고 삭제하세요. 이미 눌렀다면 비밀번호를 바꾸고 2단계 인증을 켜세요.';
+    summary = T('ph.summary.danger');
   }
 
   return {
