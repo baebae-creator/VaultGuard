@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, LEVEL, S, T, levelOf } from '../theme';
 import { Btn, Card, IconButton, LevelPill, Notice, Pill, ScoreBar, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, MonoLine, Row, ScanButton } from '../components/Controls';
 import { Icon, type IconName } from '../components/Icon';
 import { BrandLockup } from '../components/Brand';
-import { analyzeDevice, deviceScanReal, scanDevice } from '../lib/device';
-import { approvalScoreOf, chainOf, scanWallet, shortAddr, type WalletReport } from '../lib/goplus';
+import { analyzeDevice, dangerCombos, deviceScanReal, openDeviceSetting, scanDevice } from '../lib/device';
+import { approvalScoreOf, shortAddr, type WalletReport } from '../lib/goplus';
+import { networkOf } from '../lib/networks';
+import { isAddressReport, scanNetwork } from '../lib/multichain';
+import { DangerBanner, SosModal } from '../components/Emergency';
 import { relTime } from '../lib/format';
 import { useStore } from '../store';
 import type { Route } from '../nav';
@@ -42,6 +45,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sos, setSos] = useState(false);
 
   useEffect(() => {
     if (!busy) return;
@@ -50,6 +54,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
   }, [busy]);
 
   const dev = useMemo(() => (device ? analyzeDevice(device) : null), [device]);
+  const combo = useMemo(() => (device ? dangerCombos(device) : null), [device]);
 
   const approvalScore = useMemo(() => {
     if (!lastWallet) return null;
@@ -107,23 +112,24 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     if (target && canWallet) consume('wallet');
     const [d, w] = await Promise.all([
       scanDevice(),
-      target && canWallet ? scanWallet(target.chainId, target.address) : Promise.resolve<WalletReport | null>(null),
+      target && canWallet ? scanNetwork(target.chainId, target.address) : Promise.resolve<null>(null),
     ]);
     if (target && !canWallet) {
       setNotice('오늘 무료 지갑 스캔을 다 사용해 기기만 진단했습니다. Pro는 무제한입니다.');
     }
     setDevice(d);
-    if (w) setLastWallet(w);
+    const walletReport = w && !isAddressReport(w) ? w : null;
+    setLastWallet(walletReport);
     const da = analyzeDevice(d);
-    const aScore = w ? approvalScoreOf(w.findings, []) : null;
-    const pScore = w ? (w.phishingFlags.length ? Math.max(15, 100 - w.phishingFlags.length * 25) : 100) : null;
+    const aScore = walletReport ? approvalScoreOf(walletReport.findings, []) : null;
+    const pScore = walletReport ? (walletReport.phishingFlags.length ? Math.max(15, 100 - walletReport.phishingFlags.length * 25) : 100) : null;
     const total = aScore != null && pScore != null ? Math.round(da.score * 0.45 + aScore * 0.35 + pScore * 0.2) : da.score;
     logHistory({
       kind: 'device',
       title: '10초 통합 진단',
       score: total,
       level: levelOf(total),
-      note: `기기 ${da.score}${w ? ` · 지갑 ${w.score}` : ''}`,
+      note: `기기 ${da.score}${walletReport ? ` · 지갑 ${walletReport.score}` : ''}`,
     });
     const wait = Math.max(0, 1500 - (Date.now() - started));
     setTimeout(() => {
@@ -137,6 +143,18 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 10 }} showsVerticalScrollIndicator={false}>
+      {combo?.active ? (
+        <View style={{ paddingTop: 4 }}>
+          <DangerBanner
+            combo={combo}
+            onFix={() => {
+              if (combo.keys.includes('accessibility')) openDeviceSetting('accessibility');
+              else if (combo.keys.includes('unknown')) openDeviceSetting('settings');
+              else go({ name: 'device' });
+            }}
+          />
+        </View>
+      ) : null}
       <View style={styles.top}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <BrandLockup size={26} />
@@ -166,6 +184,11 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         <Text style={[T.meta, { marginTop: 8, lineHeight: 18 }]}>
           10초 진단 한 번으로 접근성 권한·원격제어 앱·지갑 승인·피싱 노출을 함께 확인합니다.
         </Text>
+
+        <Pressable onPress={() => setSos(true)} focusable={false} accessibilityLabel="해킹·피싱 의심 시 긴급 대응" style={styles.sosBtn}>
+          <Text style={{ fontSize: 13, fontWeight: '800', color: '#FEE2E2', letterSpacing: -0.2 }}>🚨 해킹·피싱 의심 시 긴급 대응</Text>
+          <Icon name="chevronRight" size={14} color="#FCA5A5" strokeWidth={2.4} />
+        </Pressable>
       </View>
 
       {/* 종합 점수 */}
@@ -303,7 +326,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                   <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.text }}>
                     {wallets.find((w) => w.address === selected.address)?.label ?? '내 지갑'}
                   </Text>
-                  <Pill label={chainOf(selected.chainId).short} tone="outline" size="xs" />
+                  <Pill label={networkOf(selected.chainId).ticker} tone="outline" size="xs" />
                 </View>
                 <MonoLine text={shortAddr(selected.address, 6)} size={11} />
               </View>
@@ -408,9 +431,10 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       </View>
 
       <Text style={styles.disclaimer}>
-        GoPlus Security·RDAP 등 공개 데이터를 실시간 조회한 정보입니다. 자산 손실을 보상하지 않으며, 최종 확인은
-        지갑·거래소 공식 앱에서 하세요.
+        GoPlus Security·mempool.space·공개 RPC 등 공개 데이터를 실시간 조회한 정보입니다. 자산 손실을 보상하지 않으며, 최종 확인은 지갑·거래소 공식 앱에서 하세요.
       </Text>
+
+      <SosModal visible={sos} onClose={() => setSos(false)} device={device} />
     </ScrollView>
   );
 }
@@ -451,6 +475,19 @@ const styles = StyleSheet.create({
     borderColor: C.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sosBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 14,
+    backgroundColor: 'rgba(127,29,29,0.5)',
+    borderWidth: 1,
+    borderColor: 'rgba(248,113,113,0.45)',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
   },
   disclaimer: {
     fontSize: 10.5,

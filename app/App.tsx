@@ -1,8 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, StatusBar as RNStatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as NavigationBar from 'expo-navigation-bar';
 import { ProModal } from './src/components/ProModal';
 import { Icon, type IconName } from './src/components/Icon';
@@ -31,8 +31,18 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
   document.head.appendChild(el);
 }
 
-/** 인셋이 0으로 보고되는 예외(웹·측정 전 첫 프레임)에서도 상태바에 붙지 않게 두는 최소 여백. */
+/** 인셋이 0으로 보고되는 예외(웹·측정 전 첫 프레임·일부 안드로이드 커스텀 ROM)에서도 상태바에 붙지 않게 두는 최소 여백. */
 const MIN_TOP = 12;
+
+/**
+ * 안드로이드 상단 여백.
+ * edge-to-edge(Android 15+)에서 react-native-safe-area-context 가 0을 보고하는 경우가 있어
+ * StatusBar.currentHeight 도 함께 본다 — 실기기에서 헤더가 상태바에 반쯤 잘리던 문제의 보강.
+ */
+const androidTop = () => {
+  const h = RNStatusBar.currentHeight;
+  return typeof h === 'number' && Number.isFinite(h) ? h : 24;
+};
 
 function Shell() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -40,7 +50,7 @@ function Shell() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
-  const padTop = Platform.OS === 'web' ? 0 : Math.max(insets.top, MIN_TOP);
+  const padTop = Platform.OS === 'web' ? 0 : Math.max(insets.top, Platform.OS === 'android' ? androidTop() : 0, MIN_TOP);
   const padBottom = Platform.OS === 'web' ? 12 : Math.max(insets.bottom, 10);
 
   const go = useCallback(
@@ -147,7 +157,7 @@ export default function App() {
   if (!fontsLoaded && !fontError) return null;
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StoreProvider>
         <Shell />
       </StoreProvider>

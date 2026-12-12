@@ -50,17 +50,30 @@ export interface DeviceFinding {
   actionLabel?: string;
 }
 
-/** 원격제어·화면공유 앱 목록(공개 패키지명). 설치 여부만 확인한다. */
+/** 원격제어·화면공유 앱 목록(공개 패키지명, Play 스토어에서 확인한 ID). 설치 여부만 확인한다. */
 export const REMOTE_APPS: { packageName: string; label: string }[] = [
   { packageName: 'com.teamviewer.teamviewer.market.mobile', label: 'TeamViewer' },
   { packageName: 'com.teamviewer.quicksupport.market', label: 'TeamViewer QuickSupport' },
+  { packageName: 'com.teamviewer.host.market', label: 'TeamViewer Host' },
   { packageName: 'com.anydesk.anydeskandroid', label: 'AnyDesk' },
+  { packageName: 'com.anydesk.adcontrol.ad1', label: 'AnyDesk Add-On (ad1)' },
   { packageName: 'com.carriez.flutter_hbb', label: 'RustDesk' },
   { packageName: 'com.google.chromeremotedesktop', label: 'Chrome 원격 데스크톱' },
-  { packageName: 'com.sand.airdroid', label: 'AirDroid' },
   { packageName: 'com.microsoft.rdc.androidx', label: 'Microsoft 원격 데스크톱' },
   { packageName: 'com.splashtop.remote.pad.v2', label: 'Splashtop' },
+  { packageName: 'com.sand.airdroid', label: 'AirDroid' },
+  { packageName: 'com.sand.airmirror', label: 'AirMirror' },
+  { packageName: 'com.apowersoft.mirror', label: 'ApowerMirror' },
+  { packageName: 'com.zoho.assist.agent', label: 'Zoho Assist' },
+  { packageName: 'it.nanosystems.Supremo', label: 'Supremo' },
+  { packageName: 'com.hoptodesk.app', label: 'HopToDesk' },
+  { packageName: 'youqu.android.todesk', label: 'ToDesk' },
+  { packageName: 'com.oray.sunlogin', label: 'Sunlogin / AweSun' },
+  { packageName: 'com.goto.resolve.customer', label: 'LogMeIn Resolve (GoTo)' },
+  { packageName: 'com.koushikdutta.vysor', label: 'Vysor' },
+  { packageName: 'com.realvnc.viewer.android', label: 'RealVNC Viewer' },
   { packageName: 'tv.parsec.client', label: 'Parsec' },
+  { packageName: 'com.limelight', label: 'Moonlight (화면 스트리밍)' },
 ];
 
 /** 안드로이드 기본 접근성 서비스 — 켜져 있어도 정상으로 본다. */
@@ -183,7 +196,42 @@ const ACTION_LABEL: Record<string, string> = {
   app: '앱 정보 열기',
 };
 
-/** 점검 결과를 점수·항목별 조치로 바꾼다. */
+/** 원격제어 앱 안내 — '목록에 없는 변종'까지 정확히 설명한다. */
+export const REMOTE_SECTION_NOTE =
+  '대표 원격제어 앱 22종을 확인합니다. 목록에 없는 사기범 전용 변종 APK는 위의 접근성 권한과 출처를 알 수 없는 앱 설치 항목에서 함께 걸러집니다.';
+
+/**
+ * 실제 보이스피싱·악성 APK 탈취에 동시에 쓰이는 조합.
+ * 하나만으로는 정상일 수 있지만, 함께 켜져 있으면 원격 조작 + 앱 설치가 동시에 가능한 상태다.
+ */
+export interface DangerCombo {
+  active: boolean;
+  reasons: string[];
+  /** 조합을 만든 항목 키 */
+  keys: ('accessibility' | 'unknown' | 'remote')[];
+}
+
+export function dangerCombos(r: DeviceReport): DangerCombo {
+  const thirdParty = r.accessibility.filter((a) => !a.system).length;
+  const remote = r.remoteApps.filter((a) => a.installed).length;
+  const keys: DangerCombo['keys'] = [];
+  const reasons: string[] = [];
+  if (thirdParty > 0 && r.installUnknown) {
+    keys.push('accessibility', 'unknown');
+    reasons.push('비시스템 접근성 서비스가 켜진 상태에서 출처를 알 수 없는 앱 설치가 허용돼 있습니다.');
+  }
+  if (thirdParty > 0 && remote > 0) {
+    if (!keys.includes('accessibility')) keys.push('accessibility');
+    if (!keys.includes('remote')) keys.push('remote');
+    reasons.push('원격제어 앱이 설치돼 있고 접근성 권한까지 켜져 있습니다 — 상대가 화면을 보며 직접 조작할 수 있습니다.');
+  }
+  if (remote > 0 && r.installUnknown) {
+    if (!keys.includes('remote')) keys.push('remote');
+    if (!keys.includes('unknown')) keys.push('unknown');
+    reasons.push('원격제어 앱과 출처 미상 설치가 함께 허용돼 있습니다 — 원격 연결 후 악성 APK를 설치하는 수법입니다.');
+  }
+  return { active: reasons.length > 0, reasons, keys };
+}
 export function analyzeDevice(r: DeviceReport): {
   score: number;
   level: RiskLevel;
@@ -213,8 +261,7 @@ export function analyzeDevice(r: DeviceReport): {
       id: `remote-${a.packageName}`,
       title: `원격제어 앱 설치됨 · ${a.label}`,
       detail:
-        '원격제어 앱은 상대방이 이 폰 화면을 보거나 조작할 수 있게 합니다. 쓰지 않는다면 삭제하고, 쓰더라도 9자리 세션 코드를 아무에게도 알려 주지 마세요.',
-      level: 'warn',
+        '원격제어 앱은 상대방이 이 폰 화면을 보거나 조작할 수 있게 합니다. 쓰지 않는다면 삭제하고, 쓰더라도 9자리 세션 코드를 아무에게도 알려 주지 마세요.',      level: 'warn',
       deduct: 12,
       action: 'app',
       packageName: a.packageName,

@@ -13,7 +13,7 @@
 import type { RiskLevel } from '../theme';
 import { getJson } from './http';
 
-export type ChainId = '1' | '56' | '137' | '8453' | '42161';
+export type ChainId = '1' | '10' | '56' | '61' | '137' | '8453' | '42161' | '43114';
 
 export interface Chain {
   id: ChainId;
@@ -28,6 +28,9 @@ export const CHAINS: Chain[] = [
   { id: '137', ko: '폴리곤', short: 'POL', explorer: 'https://polygonscan.com' },
   { id: '8453', ko: '베이스', short: 'BASE', explorer: 'https://basescan.org' },
   { id: '42161', ko: '아비트럼', short: 'ARB', explorer: 'https://arbiscan.io' },
+  { id: '10', ko: '옵티미즘', short: 'OP', explorer: 'https://optimistic.etherscan.io' },
+  { id: '43114', ko: '아발란체', short: 'AVAX', explorer: 'https://snowtrace.io' },
+  { id: '61', ko: '이더리움클래식', short: 'ETC', explorer: 'https://etc.blockscout.com' },
 ];
 
 export const chainOf = (id: string): Chain => CHAINS.find((c) => c.id === id) ?? CHAINS[0];
@@ -198,7 +201,12 @@ export interface ApprovalFinding {
 export interface WalletReport {
   kind: 'wallet';
   address: string;
-  chainId: ChainId;
+  /** EVM 체인 ID 또는 'sol'·'trx' 같은 네트워크 키 */
+  chainId: string;
+  /** networks.ts 의 NetId (ETH·SOL·TRX …) */
+  netId?: string;
+  /** 공개 API로 실제 조회했는가 */
+  live?: boolean;
   scannedAt: number;
   score: number;
   level: RiskLevel;
@@ -209,6 +217,9 @@ export interface WalletReport {
   findings: ApprovalFinding[];
   phishing: GpAddressRisk | null;
   phishingFlags: string[];
+  /** 화면 상단에 한 줄로 보여 줄 요약(잔액·위임 건수 등) */
+  note?: string;
+  balanceText?: string;
   error?: string;
 }
 
@@ -385,7 +396,7 @@ export async function fetchContractApproval(chainId: ChainId, contract: string) 
 }
 
 /** 지갑 스캔 한 번. 승인 목록 + 주소 평판을 함께 조회해 점수·사유를 만든다. */
-export async function scanWallet(chainId: ChainId, address: string): Promise<WalletReport> {
+export async function scanWallet(chainId: ChainId, address: string, netId?: string): Promise<WalletReport> {
   const [approvals, risk] = await Promise.all([
     fetchWalletApprovals(chainId, address),
     fetchAddressRisk(chainId, address),
@@ -396,6 +407,8 @@ export async function scanWallet(chainId: ChainId, address: string): Promise<Wal
       kind: 'wallet',
       address,
       chainId,
+      netId,
+      live: true,
       scannedAt: Date.now(),
       score: 0,
       level: 'warn',
@@ -428,6 +441,8 @@ export async function scanWallet(chainId: ChainId, address: string): Promise<Wal
     kind: 'wallet',
     address,
     chainId,
+    netId,
+    live: true,
     scannedAt: Date.now(),
     score,
     level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',

@@ -4,7 +4,8 @@ import { C, LEVEL, S, T } from '../theme';
 import { Btn, Card, Notice, Pill, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, Row, ScanButton } from '../components/Controls';
 import { Icon, type IconName } from '../components/Icon';
-import { analyzeDevice, deviceScanReal, openDeviceSetting, scanDevice } from '../lib/device';
+import { analyzeDevice, dangerCombos, deviceScanReal, openDeviceSetting, REMOTE_APPS, REMOTE_SECTION_NOTE, scanDevice } from '../lib/device';
+import { DangerBanner } from '../components/Emergency';
 import { relTime } from '../lib/format';
 import { useStore } from '../store';
 import type { Route } from '../nav';
@@ -35,10 +36,22 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
   }, []);
 
   const analysis = useMemo(() => (device ? analyzeDevice(device) : null), [device]);
+  const combo = useMemo(() => (device ? dangerCombos(device) : null), [device]);
   const real = device?.real ?? false;
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
+      {combo?.active ? (
+        <View style={{ paddingTop: 4 }}>
+          <DangerBanner
+            combo={combo}
+            onFix={() => {
+              if (combo.keys.includes('accessibility')) openDeviceSetting('accessibility');
+              else if (combo.keys.includes('unknown')) openDeviceSetting('settings');
+            }}
+          />
+        </View>
+      ) : null}
       <View style={styles.top}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <View>
@@ -171,7 +184,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
       {/* 원격제어 */}
       <View style={{ paddingHorizontal: S.screenX }}>
         <SectionTitle
-          label="원격제어·화면공유 앱"
+          label={`원격제어·화면공유 앱 ${REMOTE_APPS.length}종 확인`}
           right={showAllApps ? '설치된 것만' : '전체 목록'}
           onRight={() => setShowAllApps((v) => !v)}
         />
@@ -210,7 +223,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
           ) : null}
         </Card>
         <Text style={{ fontSize: 10, lineHeight: 15, color: C.textFaint, marginTop: 8 }}>
-          앱 전체 목록을 훑지 않고, 알려진 원격제어 앱 9종만 설치 여부를 확인합니다(Android 패키지 가시성).
+          {REMOTE_SECTION_NOTE}
         </Text>
       </View>
 

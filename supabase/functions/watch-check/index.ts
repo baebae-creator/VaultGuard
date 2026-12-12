@@ -24,8 +24,20 @@ const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const EXPO_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") ?? "";
 
-const CHAINS = new Set(["1", "56", "137", "8453", "42161"]);
+// 앱은 네트워크 키('eth'·'bnb'…)를 보낸다. GoPlus 승인 API는 EVM 체인 숫자만 받으므로 여기서 매핑한다.
+// 솔라나·트론·비트코인 등은 이 워커가 아직 승인 감시를 하지 않는다(앱에서 수동 점검).
+const CHAIN_IDS: Record<string, string> = {
+  eth: "1",
+  bnb: "56",
+  pol: "137",
+  base: "8453",
+  arb: "42161",
+  op: "10",
+  avax: "43114",
+  etc: "61",
+};
 const MAX_WALLETS_PER_RUN = 60;
+const CHAINS_LEGACY = new Set(["1", "10", "56", "61", "137", "8453", "42161", "43114"]);
 
 interface DeviceRow {
   expo_push_token: string;
@@ -215,7 +227,8 @@ Deno.serve(async (req) => {
         stats.skipped++;
         continue;
       }
-      if (!CHAINS.has(w.chain_id)) {
+      const chain = CHAIN_IDS[w.chain_id] ?? (CHAINS_LEGACY.has(w.chain_id) ? w.chain_id : null);
+      if (!chain) {
         stats.skipped++;
         continue;
       }
@@ -231,7 +244,7 @@ Deno.serve(async (req) => {
       stats.wallets++;
       let tokens: GpToken[];
       try {
-        tokens = await fetchApprovals(w.chain_id, w.address);
+        tokens = await fetchApprovals(chain, w.address);
       } catch {
         continue; // 이 지갑은 다음 실행에서 다시 시도
       }

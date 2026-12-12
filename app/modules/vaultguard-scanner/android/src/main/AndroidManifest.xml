@@ -5,17 +5,32 @@
     QUERY_ALL_PACKAGES 는 요구하지 않는다(Play 정책상 고위험). 대신 아래처럼
     '확인하려는 원격제어 앱'과 '접근성 서비스'만 조회 대상으로 선언해,
     설치된 전체 앱 목록을 훑지 않고도 필요한 사실만 읽는다.
+    목록은 대표 원격제어·화면공유 앱 22종(Play 스토어에서 패키지 ID 확인).
+    목록에 없는 변종 APK는 접근성 권한·출처 미상 설치 항목에서 함께 걸러진다.
   -->
   <queries>
     <package android:name="com.teamviewer.teamviewer.market.mobile" />
     <package android:name="com.teamviewer.quicksupport.market" />
+    <package android:name="com.teamviewer.host.market" />
     <package android:name="com.anydesk.anydeskandroid" />
+    <package android:name="com.anydesk.adcontrol.ad1" />
     <package android:name="com.carriez.flutter_hbb" />
     <package android:name="com.google.chromeremotedesktop" />
-    <package android:name="com.sand.airdroid" />
     <package android:name="com.microsoft.rdc.androidx" />
     <package android:name="com.splashtop.remote.pad.v2" />
+    <package android:name="com.sand.airdroid" />
+    <package android:name="com.sand.airmirror" />
+    <package android:name="com.apowersoft.mirror" />
+    <package android:name="com.zoho.assist.agent" />
+    <package android:name="it.nanosystems.Supremo" />
+    <package android:name="com.hoptodesk.app" />
+    <package android:name="youqu.android.todesk" />
+    <package android:name="com.oray.sunlogin" />
+    <package android:name="com.goto.resolve.customer" />
+    <package android:name="com.koushikdutta.vysor" />
+    <package android:name="com.realvnc.viewer.android" />
     <package android:name="tv.parsec.client" />
+    <package android:name="com.limelight" />
 
     <intent>
       <action android:name="android.accessibilityservice.AccessibilityService" />

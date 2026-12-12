@@ -219,14 +219,22 @@ export function ScanButton({
   disabled?: boolean;
   icon?: IconName;
 }) {
+  // 비활성일 때도 글씨가 또렷하게 읽히도록 투명도 대신 색을 직접 바꿔 쓴다.
+  const inactive = disabled && !busy;
+  const bg = busy ? C.surfaceHi : inactive ? C.surfaceAlt : C.green;
+  const fg = busy || inactive ? C.textSub : '#04140D';
+  const subFg = busy ? C.textFaint : inactive ? C.textFaint : 'rgba(4,20,13,0.72)';
   return (
     <Pressable
       onPress={onPress}
       disabled={busy || disabled}
       focusable={false}
       accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       style={({ pressed }) => ({
-        backgroundColor: busy ? C.surfaceHi : C.green,
+        backgroundColor: bg,
+        borderWidth: inactive ? 1 : 0,
+        borderColor: C.borderStrong,
         borderRadius: 14,
         paddingVertical: 14,
         paddingHorizontal: 16,
@@ -234,15 +242,15 @@ export function ScanButton({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
+        opacity: pressed && !inactive ? 0.85 : 1,
       })}
     >
-      <Icon name={icon} size={17} color={busy ? C.textSub : '#04140D'} strokeWidth={2.4} />
+      <Icon name={icon} size={17} color={fg} strokeWidth={2.4} />
       <View>
-        <Text style={{ fontSize: 14.5, fontWeight: '800', color: busy ? C.textSub : '#04140D', letterSpacing: -0.2 }}>
+        <Text style={{ fontSize: 14.5, fontWeight: '800', color: fg, letterSpacing: -0.2 }}>
           {busy ? '확인 중…' : label}
         </Text>
-        {sub ? <Text style={{ fontSize: 10, color: busy ? C.textFaint : 'rgba(4,20,13,0.7)', marginTop: 1 }}>{sub}</Text> : null}
+        {sub ? <Text style={{ fontSize: 10, color: subFg, marginTop: 1 }}>{sub}</Text> : null}
       </View>
     </Pressable>
   );

@@ -1,9 +1,10 @@
 /**
- * EVM 주소 검사 — EIP-55 체크섬과 원본/붙여넣기 주소 대조.
+ * 주소 검사 — EIP-55 체크섬(EVM)과 30개 코인 공통 '송금 주소 대조'.
  *
  * 개인키·시드구문은 이 앱 어디에서도 입력받지 않는다. 주소 문자열만 다룬다.
  */
 import { keccak_256 } from '@noble/hashes/sha3';
+import { detectNetwork, isValidAddress, networkOf, type NetId } from './networks';
 
 const HEX = /^0x[0-9a-fA-F]{40}$/;
 
@@ -32,23 +33,34 @@ export function toChecksum(address: string): string {
   return out;
 }
 
-export type ChecksumState = 'valid' | 'invalid' | 'no-case' | 'bad-format';
-
 /**
- * 입력 주소의 체크섬 상태.
- *  · valid: 대소문자가 섞여 있고 EIP-55 와 일치
- *  · invalid: 대소문자가 섞였는데 EIP-55 와 불일치(오타 가능성)
- *  · no-case: 전부 소문자/대문자라 체크섬 미적용(지갑이 흔히 내보내는 형태)
- *  · bad-format: 0x + 40자리 16진수가 아님
+ * 체크섬 상태
+ *  · valid: EVM 대소문자 혼용 주소가 EIP-55 와 일치
+ *  · invalid: EVM 대소문자 혼용 주소가 EIP-55 와 불일치(오타 가능성)
+ *  · no-case: EVM 전부 소문자/대문자라 체크섬 미적용
+ *  · native: 비EVM 주소의 내장 체크섬(Base58Check·Bech32·StrKey 등) 통과
+ *  · bad-format: 해당 네트워크 형식이 아님
  */
-export function checksumState(address: string): ChecksumState {
+export type ChecksumState = 'valid' | 'invalid' | 'no-case' | 'native' | 'bad-format';
+
+export function checksumStateFor(netId: string | null, address: string): ChecksumState {
   const a = address.trim();
-  if (!HEX.test(a)) return 'bad-format';
-  const body = a.slice(2);
-  const hasLower = /[a-f]/.test(body);
-  const hasUpper = /[A-F]/.test(body);
-  if (!hasLower || !hasUpper) return 'no-case';
-  return toChecksum(a) === a ? 'valid' : 'invalid';
+  if (!netId) return 'bad-format';
+  const net = networkOf(netId);
+  if (net.family === 'evm' || net.id === 'vet') {
+    if (!HEX.test(a)) return 'bad-format';
+    const body = a.slice(2);
+    const hasLower = /[a-f]/.test(body);
+    const hasUpper = /[A-F]/.test(body);
+    if (!hasLower || !hasUpper) return 'no-case';
+    return toChecksum(a) === a ? 'valid' : 'invalid';
+  }
+  return isValidAddress(netId, a) ? 'native' : 'bad-format';
+}
+
+/** EVM 전용(기존 호출 호환) */
+export function checksumState(address: string): ChecksumState {
+  return checksumStateFor('eth', address);
 }
 
 export interface AddressCompare {
@@ -66,22 +78,38 @@ export interface AddressCompare {
   level: 'safe' | 'warn' | 'danger';
   headline: string;
   reasons: string[];
+  /** 자동 감지된 네트워크 키 */
+  network: NetId | null;
+  otherNetwork: NetId | null;
 }
 
-/** 두 주소를 비교해 '주소 바꿔치기' 위험을 판정한다. */
+const normalize = (netId: string | null, a: string) => {
+  const t = a.trim();
+  if (!netId) return t;
+  const f = networkOf(netId).family;
+  return f === 'evm' || netId === 'vet' || netId === 'ada' ? t.toLowerCase() : t;
+};
+
+/** 두 주소를 비교해 '주소 바꿔치기' 위험을 판정한다. 모든 지원 코인에서 동작한다. */
 export function compareAddresses(originalRaw: string, pastedRaw: string): AddressCompare {
   const original = originalRaw.trim();
   const pasted = pastedRaw.trim();
-  const validFormat = HEX.test(original) && HEX.test(pasted);
-  const equal = validFormat && original.toLowerCase() === pasted.toLowerCase();
-  const originalChecksum = checksumState(original);
-  const pastedChecksum = checksumState(pasted);
+  const od = detectNetwork(original);
+  const pd = detectNetwork(pasted);
+  const originalNet = od?.id ?? null;
+  const pastedNet = pd?.id ?? null;
+  const sameNet = !!originalNet && !!pastedNet && (originalNet === pastedNet || (od!.candidates.includes(pastedNet) && pd!.candidates.includes(originalNet)));
+  const validFormat = !!originalNet && !!pastedNet && sameNet;
+
+  const a = normalize(originalNet, original);
+  const b = normalize(pastedNet, pasted);
+  const equal = validFormat && a === b;
+  const originalChecksum = checksumStateFor(originalNet, original);
+  const pastedChecksum = checksumStateFor(pastedNet, pasted);
   const checksumMismatch = pastedChecksum === 'invalid' || originalChecksum === 'invalid';
 
-  const a = original.toLowerCase().replace(/^0x/, '');
-  const b = pasted.toLowerCase().replace(/^0x/, '');
-  const samePrefix = a.slice(0, 6) === b.slice(0, 6);
-  const sameSuffix = a.slice(-4) === b.slice(-4);
+  const samePrefix = a.slice(0, 6) === b.slice(0, 6) && a.length > 6;
+  const sameSuffix = a.slice(-4) === b.slice(-4) && a.length > 8;
   const length = Math.max(a.length, b.length, 1);
   let same = 0;
   const diffIndexes: number[] = [];
@@ -92,14 +120,21 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
   const similarity = Math.round((same / length) * 100);
   const firstDiff = diffIndexes.length ? diffIndexes[0] : null;
 
+  const netLabel = (id: NetId | null) => (id ? `${networkOf(id).ko}(${networkOf(id).ticker})` : '알 수 없는 형식');
   const reasons: string[] = [];
   let level: AddressCompare['level'] = 'safe';
   let headline = '같은 주소입니다';
 
-  if (!validFormat) {
+  if (!originalNet || !pastedNet) {
     level = 'danger';
-    headline = '주소 형식이 잘못됐습니다';
-    reasons.push('0x로 시작하는 40자리 16진수 주소가 아닙니다. 복사가 잘렸거나 다른 체인의 주소일 수 있습니다.');
+    headline = '주소 형식을 알아보지 못했습니다';
+    reasons.push(
+      `${netLabel(originalNet)} · ${netLabel(pastedNet)} — 지원하는 30개 코인 형식과 맞지 않습니다. 복사가 잘렸는지 확인하세요.`,
+    );
+  } else if (!sameNet) {
+    level = 'danger';
+    headline = '서로 다른 네트워크의 주소입니다';
+    reasons.push(`${netLabel(originalNet)} 주소와 ${netLabel(pastedNet)} 주소입니다. 같은 코인 주소인지 다시 확인하세요.`);
   } else if (!equal) {
     level = 'danger';
     headline = '주소가 원본과 다릅니다';
@@ -109,6 +144,7 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
     } else if (similarity >= 90) {
       reasons.push(`두 주소가 ${similarity}% 일치합니다. 한두 글자만 바뀐 유사 주소입니다.`);
     }
+    reasons.push(`차이가 나는 첫 글자: ${firstDiff != null ? `${firstDiff + 1}번째` : '없음'}`);
   } else {
     if (checksumMismatch) {
       level = 'warn';
@@ -116,9 +152,11 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
       reasons.push('대소문자 체크섬(EIP-55)이 어긋납니다. 주소 자체는 같지만, 입력 과정에서 글자가 바뀌었을 수 있습니다.');
     } else {
       headline = '같은 주소입니다';
-      reasons.push('원본과 붙여넣은 주소가 일치합니다.');
+      reasons.push(`${netLabel(originalNet)} 주소로 인식했고 원본과 붙여넣은 주소가 일치합니다.`);
       if (pastedChecksum === 'no-case') {
-        reasons.push('체크섬 표기(대소문자)가 없는 주소입니다. 지갑이 내보내는 일반적인 형태이며, 주소 비교에는 영향이 없습니다.');
+        reasons.push('EVM 주소에 체크섬 표기(대소문자)가 없습니다. 지갑이 흔히 내보내는 형태이며 비교에는 영향이 없습니다.');
+      } else if (pastedChecksum === 'native') {
+        reasons.push('주소에 포함된 내장 체크섬(Base58Check·Bech32 등)을 통과했습니다.');
       }
     }
   }
@@ -137,6 +175,8 @@ export function compareAddresses(originalRaw: string, pastedRaw: string): Addres
     level,
     headline,
     reasons,
+    network: originalNet,
+    otherNetwork: pastedNet,
   };
 }
 

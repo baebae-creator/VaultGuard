@@ -1,7 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WalletReport } from './lib/goplus';
-import type { ChainId } from './lib/goplus';
 import type { DeviceReport } from './lib/device';
 import {
   pushStateLabel,
@@ -29,7 +28,8 @@ export type ProReason = 'wallet' | 'quota' | 'watch' | 'alerts' | 'general';
 
 export interface SavedWallet {
   address: string;
-  chainId: ChainId;
+  /** networks.ts 의 NetId ('eth'·'btc'·'sol' …). 예전 저장값('1','56'…)은 불러올 때 변환한다. */
+  chainId: string;
   label: string;
   addedAt: number;
 }
@@ -54,7 +54,7 @@ interface Quota {
 interface Persisted {
   pro: boolean;
   wallets: SavedWallet[];
-  selected: { address: string; chainId: ChainId } | null;
+  selected: { address: string; chainId: string } | null;
   device: DeviceReport | null;
   lastWallet: WalletReport | null;
   history: HistoryItem[];
@@ -82,6 +82,22 @@ const DEFAULT: Persisted = {
 const KEY = 'vaultguard.v1';
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** v1 초기 빌드는 EVM 체인 숫자('1','56'…)를 저장했다. 네트워크 키로 옮긴다. */
+const LEGACY_CHAINS: Record<string, string> = {
+  '1': 'eth',
+  '10': 'op',
+  '56': 'bnb',
+  '61': 'etc',
+  '137': 'pol',
+  '8453': 'base',
+  '42161': 'arb',
+  '43114': 'avax',
+  solana: 'sol',
+  bitcoin: 'btc',
+  tron: 'trx',
+};
+const migrateChain = (id: string) => LEGACY_CHAINS[id] ?? id;
+
 interface Store extends Persisted {
   ready: boolean;
   pushState: PushState | null;
@@ -92,7 +108,7 @@ interface Store extends Persisted {
   setPro: (v: boolean) => void;
   addWallet: (w: Omit<SavedWallet, 'addedAt'>) => 'added' | 'limit' | 'duplicate';
   removeWallet: (address: string, chainId: string) => void;
-  selectWallet: (address: string, chainId: ChainId) => void;
+  selectWallet: (address: string, chainId: string) => void;
   setDevice: (d: DeviceReport | null) => void;
   setLastWallet: (r: WalletReport | null) => void;
   logHistory: (h: Omit<HistoryItem, 'id' | 'at'> & { at?: number }) => void;
@@ -125,7 +141,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const s = await AsyncStorage.getItem(KEY);
         if (s) {
           const p = JSON.parse(s) as Partial<Persisted>;
-          setState({ ...DEFAULT, ...p, alerts: { ...DEFAULT.alerts, ...(p.alerts ?? {}) }, watch: { ...DEFAULT.watch, ...(p.watch ?? {}) } });
+          const wallets = (p.wallets ?? []).map((w) => ({ ...w, chainId: migrateChain(w.chainId) }));
+          const selected = p.selected ? { ...p.selected, chainId: migrateChain(p.selected.chainId) } : null;
+          setState({ ...DEFAULT, ...p, wallets, selected, alerts: { ...DEFAULT.alerts, ...(p.alerts ?? {}) }, watch: { ...DEFAULT.watch, ...(p.watch ?? {}) } });
         }
       } catch {
         // 저장소를 못 읽어도 기본값으로 동작한다.
@@ -214,7 +232,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const selectWallet = useCallback(
-    (address: string, chainId: ChainId) => setState((s) => ({ ...s, selected: { address, chainId } })),
+    (address: string, chainId: string) => setState((s) => ({ ...s, selected: { address, chainId } })),
     [],
   );
 

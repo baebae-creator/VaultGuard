@@ -25,13 +25,26 @@ class VaultGuardScannerModule : Module() {
   private val remotePackages = listOf(
     "com.teamviewer.teamviewer.market.mobile" to "TeamViewer",
     "com.teamviewer.quicksupport.market" to "TeamViewer QuickSupport",
+    "com.teamviewer.host.market" to "TeamViewer Host",
     "com.anydesk.anydeskandroid" to "AnyDesk",
+    "com.anydesk.adcontrol.ad1" to "AnyDesk Add-On (ad1)",
     "com.carriez.flutter_hbb" to "RustDesk",
     "com.google.chromeremotedesktop" to "Chrome 원격 데스크톱",
-    "com.sand.airdroid" to "AirDroid",
     "com.microsoft.rdc.androidx" to "Microsoft 원격 데스크톱",
     "com.splashtop.remote.pad.v2" to "Splashtop",
-    "tv.parsec.client" to "Parsec"
+    "com.sand.airdroid" to "AirDroid",
+    "com.sand.airmirror" to "AirMirror",
+    "com.apowersoft.mirror" to "ApowerMirror",
+    "com.zoho.assist.agent" to "Zoho Assist",
+    "it.nanosystems.Supremo" to "Supremo",
+    "com.hoptodesk.app" to "HopToDesk",
+    "youqu.android.todesk" to "ToDesk",
+    "com.oray.sunlogin" to "Sunlogin / AweSun",
+    "com.goto.resolve.customer" to "LogMeIn Resolve (GoTo)",
+    "com.koushikdutta.vysor" to "Vysor",
+    "com.realvnc.viewer.android" to "RealVNC Viewer",
+    "tv.parsec.client" to "Parsec",
+    "com.limelight" to "Moonlight (화면 스트리밍)"
   )
 
   override fun definition() = ModuleDefinition {
