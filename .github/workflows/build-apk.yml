@@ -1,0 +1,89 @@
+name: build-apk
+
+# VaultGuard APK 빌드 (EAS 무료 한도 대신 GitHub Actions 프리빌드)
+#  · arm64-v8a 전용(Galaxy S23+ 등). ABI 4종을 모두 구우면 50분 이상 걸린다.
+#  · 결과: Release 에 APK 첨부 → 로그인 없이 내려받는 공개 링크
+#  · 배포용이 아니라 기기 설치·실측 점검용 테스트 APK 다(debug 키로 서명).
+#
+# 커스텀 네이티브 모듈(modules/vaultguard-scanner)은 expo autolinking 이 자동으로 포함한다.
+# 이 앱은 접근성·화면 덮기 권한을 선언하지 않으며, QUERY_ALL_PACKAGES 도 쓰지 않는다.
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/build-apk.yml"
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: Prebuild Android project
+        working-directory: app
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Assemble release APK (arm64-v8a)
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Verify no high-risk permissions in merged manifest
+        working-directory: app/android
+        run: |
+          set -e
+          MANIFEST=$(find app/build/intermediates -path "*merged*" -name AndroidManifest.xml | head -1)
+          echo "merged manifest: $MANIFEST"
+          test -n "$MANIFEST"
+          if grep "BIND_ACCESSIBILITY_SERVICE" "$MANIFEST" | grep -v 'tools:node="remove"' | grep -q .; then echo "::error::accessibility service permission must not be declared"; exit 1; fi
+          if grep "android.permission.SYSTEM_ALERT_WINDOW" "$MANIFEST" | grep -v 'tools:node="remove"' | grep -q .; then echo "::error::overlay permission must not be declared"; exit 1; fi
+          if grep "QUERY_ALL_PACKAGES" "$MANIFEST" | grep -q .; then echo "::error::QUERY_ALL_PACKAGES must not be used"; exit 1; fi
+          echo "permission check OK"
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find app/android/app/build/outputs/apk -name "*.apk" -exec cp {} out/vaultguard.apk \;
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaultguard-apk
+          path: out/vaultguard.apk
+          retention-days: 14
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-${{ github.run_number }}"
+          gh release create "$TAG" out/vaultguard.apk \
+            --title "볼트가드 APK ${{ github.run_number }}" \
+            --notes "커밋 ${{ github.sha }} · arm64-v8a 테스트 APK · 읽기 전용 기기 점검" \
+            --repo "${{ github.repository }}"
