@@ -75,8 +75,8 @@ export function parseEmail(raw: string): { valid: boolean; local: string; domain
   return { valid: true, local: m[1], domain: m[2] };
 }
 
-/** 이메일 입력 → 도메인·2FA 前 단계의 '계정 보안 점수'. */
-export async function analyzeEmail(raw: string, twofaScore = 0): Promise<EmailCheck> {
+/** 이메일 입력 → 도메인 기준 '계정 보안 점수'(0~100). 2FA 는 화면에서 따로 합산한다. */
+export async function analyzeEmail(raw: string): Promise<EmailCheck> {
   const { valid, local, domain } = parseEmail(raw);
   if (!valid) {
     return {
@@ -125,7 +125,9 @@ export async function analyzeEmail(raw: string, twofaScore = 0): Promise<EmailCh
   evidence.push({ k: '메일 도메인', v: domain, state: 'neutral' });
   if (provider) evidence.push({ k: '메일 서비스', v: provider, state: 'good' });
 
-  if (hasMx) {
+  if (!mx.ok) {
+    evidence.push({ k: 'MX 레코드', v: '조회하지 못했습니다(네트워크)', state: 'neutral' });
+  } else if (hasMx) {
     score += 15;
     evidence.push({ k: 'MX 레코드', v: '있음 — 메일을 받을 수 있는 도메인', state: 'good' });
   } else {
@@ -134,7 +136,9 @@ export async function analyzeEmail(raw: string, twofaScore = 0): Promise<EmailCh
     reasons.push('메일을 받을 수 없는 도메인입니다. 주소를 다시 확인하세요.');
   }
 
-  if (spf) {
+  if (!txt.ok) {
+    evidence.push({ k: 'SPF', v: '조회하지 못했습니다(네트워크)', state: 'neutral' });
+  } else if (spf) {
     score += 12;
     evidence.push({ k: 'SPF', v: '설정됨 — 발신 위조를 줄이는 레코드', state: 'good' });
   } else {
@@ -143,7 +147,9 @@ export async function analyzeEmail(raw: string, twofaScore = 0): Promise<EmailCh
     reasons.push('SPF 레코드가 없어 이 도메인을 사칭한 메일이 발송될 수 있습니다.');
   }
 
-  if (dmarcRaw) {
+  if (!dmarcTxt.ok) {
+    evidence.push({ k: 'DMARC', v: '조회하지 못했습니다(네트워크)', state: 'neutral' });
+  } else if (dmarcRaw) {
     if (policy === 'reject') {
       score += 18;
       evidence.push({ k: 'DMARC', v: 'p=reject (가장 강함)', state: 'good' });
@@ -181,7 +187,6 @@ export async function analyzeEmail(raw: string, twofaScore = 0): Promise<EmailCh
     reasons.push(`'${role}'는 여러 사람이 함께 쓰는 대표 주소입니다. 개인 계정 인증에는 쓰지 마세요.`);
   }
 
-  score += Math.round(twofaScore * 0.35);
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   return {

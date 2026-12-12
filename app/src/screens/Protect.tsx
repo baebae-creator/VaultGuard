@@ -315,14 +315,15 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
     if (consume('email') === 'limit') return;
     setBusy(true);
     setLeak(null);
-    const c = await analyzeEmail(email, tScore);
+    const c = await analyzeEmail(email);
     setCheck(c);
+    const historical = tKnown ? Math.round(c.score * 0.62 + tScore * 0.38) : c.score;
     logHistory({
       kind: 'email',
       title: `이메일 점검 · ${c.domain}`,
-      score: Math.round(c.score * 0.62 + tScore * 0.38),
-      level: levelOf(Math.round(c.score * 0.62 + tScore * 0.38)),
-      note: `${c.provider ?? '도메인'} · 2FA ${tScore}`,
+      score: historical,
+      level: levelOf(historical),
+      note: `${c.provider ?? '도메인'} · 2FA ${tKnown ? tScore : '미확인'}`,
     });
     setBusy(false);
     if (c.valid && leaksConfigured()) {
