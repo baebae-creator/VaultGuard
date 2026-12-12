@@ -6,7 +6,7 @@ import { CheckItem, ScanButton, TextField } from '../components/Controls';
 import { Icon } from '../components/Icon';
 import { analyzeText, type LinkCheck, type TextCheck } from '../lib/phishing';
 import { TWOFA_ITEMS, analyzeEmail, twofaScore, type EmailCheck } from '../lib/emailcheck';
-import { checkLeaks, leaksConfigured, type LeakResult } from '../lib/leaks';
+import { checkLeaks, leakSourceLabel, leaksConfigured, type LeakResult } from '../lib/leaks';
 import { relTime } from '../lib/format';
 import { useStore } from '../store';
 import type { Route } from '../nav';
@@ -461,23 +461,25 @@ function EmailPanel({ go }: { go: (r: Route) => void }) {
                   <Text style={{ fontSize: 11, color: C.textSub, marginTop: 10, lineHeight: 16 }}>
                     이메일과 같은 비밀번호를 쓰는 사이트가 있다면 즉시 바꾸고 2단계 인증을 켜세요.
                   </Text>
+                  <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 6 }}>조회: {leakSourceLabel(leak.source)}</Text>
                 </>
               ) : leak?.status === 'clean' ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Icon name="check" size={16} color={C.greenBright} />
-                  <Text style={{ fontSize: 12.5, color: C.textSub }}>알려진 유출 데이터베이스에서 찾지 못했습니다.</Text>
+                  <Text style={{ fontSize: 12.5, color: C.textSub, flex: 1 }}>
+                    알려진 유출 데이터베이스에서 찾지 못했습니다. ({leakSourceLabel(leak.source)})
+                  </Text>
                 </View>
               ) : leak?.status === 'error' ? (
                 <Text style={{ fontSize: 11.5, color: C.amberBright }}>{leak.message}</Text>
               ) : (
                 <>
                   <Text style={{ fontSize: 12, color: C.textSub, lineHeight: 18 }}>
-                    유출 이력 조회(HIBP)는 서버에만 키를 두고 조회합니다. 서버가 아직 연결되지 않아 이 항목은
-                    비어 있습니다.
+                    점검을 누르면 공개 유출 데이터베이스에서 이 이메일을 조회합니다.
                   </Text>
                   <Text style={{ fontSize: 10.5, color: C.textFaint, marginTop: 6, lineHeight: 15 }}>
-                    앱 번들에는 HIBP 키가 들어가지 않습니다. Supabase Edge Function `vaultguard-hibp`에
-                    HIBP_API_KEY 를 넣고 연결하면 자동으로 켜집니다.
+                    서버가 연결돼 있으면 HIBP, 아니면 무료 공개 DB(XposedOrNot)로 조회합니다. 조회할 때 이메일
+                    주소가 해당 서비스로 전송되며, 앱은 이를 저장하지 않습니다.
                   </Text>
                 </>
               )}

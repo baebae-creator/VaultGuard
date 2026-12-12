@@ -175,23 +175,35 @@ function flatten(tokens: GpToken[], walletId: string): Snapshot[] {
 
 const keyOf = (s: { token_address: string; spender: string }) => `${s.token_address}:${s.spender}`;
 
-async function sendPush(messages: unknown[]): Promise<void> {
-  if (!messages.length) return;
+/** Expo Push 발송. 반환값: 토큰이 더 이상 유효하지 않은지(앱 삭제 등). */
+async function sendPush(messages: unknown[]): Promise<{ sent: number; deadToken: boolean }> {
+  let sent = 0;
+  let deadToken = false;
+  if (!messages.length) return { sent, deadToken };
   for (let i = 0; i < messages.length; i += 90) {
     const chunk = messages.slice(i, i + 90);
     try {
-      await fetch("https://exp.host/--/api/v2/push/send", {
+      const res = await fetch("https://exp.host/--/api/v2/push/send", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "application/json",
           ...(EXPO_TOKEN ? { Authorization: `Bearer ${EXPO_TOKEN}` } : {}),
         },
         body: JSON.stringify(chunk),
       });
+      const body = (await res.json().catch(() => ({}))) as {
+        data?: { status?: string; details?: { error?: string } }[];
+      };
+      for (const t of body.data ?? []) {
+        if (t.status === "ok") sent++;
+        if (t.details?.error === "DeviceNotRegistered") deadToken = true;
+      }
     } catch {
-      // 푸시 실패는 다음 실행에서 delivered_at 이 비어 있는 알림으로 다시 시도된다.
+      // 네트워크 실패: 알림 행은 delivered_at 이 비어 있는 채로 남는다(기록 용도).
     }
   }
+  return { sent, deadToken };
 }
 
 Deno.serve(async (req) => {
@@ -215,12 +227,26 @@ Deno.serve(async (req) => {
 
   try {
     // 1) 감시 중인 지갑 + 기기 설정
+    // 감시 대상만 서버에서 거르고(inner join), 가장 오래 확인 안 한 지갑부터 가져온다.
+    // (예전에는 전체를 받아 앞 60개만 봐서, 꺼진 기기의 지갑이 자리를 차지하면 뒤 지갑이 영영 확인되지 않았다.)
     const walletsRes = await sb(
-      "/rest/v1/vg_watch_wallets?active=eq.true&select=id,device_id,address,chain_id,label,last_checked_at,vg_devices(expo_push_token,is_pro,watch_enabled,interval_min,alert_approval,alert_phishing)",
+      "/rest/v1/vg_watch_wallets?active=eq.true" +
+        "&select=id,device_id,address,chain_id,label,last_checked_at,vg_devices!inner(expo_push_token,is_pro,watch_enabled,interval_min,alert_approval,alert_phishing)" +
+        "&vg_devices.is_pro=eq.true&vg_devices.watch_enabled=eq.true&vg_devices.alert_approval=eq.true" +
+        `&order=last_checked_at.asc.nullsfirst&limit=${MAX_WALLETS_PER_RUN * 3}`,
     );
-    const wallets = (await walletsRes.json()) as WalletRow[];
+    const all = (await walletsRes.json()) as WalletRow[];
+    // 확인 주기가 지난 지갑만 남기고, 이번 실행 처리량을 제한한다.
+    const due = all.filter((w) => {
+      const d = Array.isArray(w.vg_devices) ? w.vg_devices[0] : w.vg_devices;
+      if (!d || !w.last_checked_at) return true;
+      const elapsedMin = (now - Date.parse(w.last_checked_at)) / 60000;
+      return elapsedMin >= Math.max(5, d.interval_min - 2);
+    });
+    stats.skipped += all.length - due.length;
+    const wallets = due.slice(0, MAX_WALLETS_PER_RUN);
 
-    for (const w of wallets.slice(0, MAX_WALLETS_PER_RUN)) {
+    for (const w of wallets) {
       const devRaw = w.vg_devices;
       const dev = Array.isArray(devRaw) ? devRaw[0] : devRaw;
       if (!dev || !dev.is_pro || !dev.watch_enabled || !dev.alert_approval) {
@@ -232,14 +258,7 @@ Deno.serve(async (req) => {
         stats.skipped++;
         continue;
       }
-      // 기기별 확인 주기(interval_min)를 지킨다.
-      if (w.last_checked_at) {
-        const elapsedMin = (now - Date.parse(w.last_checked_at)) / 60000;
-        if (elapsedMin < Math.max(5, dev.interval_min - 2)) {
-          stats.skipped++;
-          continue;
-        }
-      }
+      // 확인 주기는 위 due 필터에서 이미 지켰다.
 
       stats.wallets++;
       let tokens: GpToken[];
@@ -258,6 +277,9 @@ Deno.serve(async (req) => {
       );
       const prev = (await snapRes.json()) as Snapshot[];
       const prevMap = new Map(prev.map((s) => [keyOf(s), s]));
+      // 감시를 처음 켠 지갑: 기존 승인 전부를 '새 승인'으로 푸시하면 알림 폭탄이 된다.
+      // 첫 확인은 기준선(스냅샷)만 저장하고, 악성 승인만 알린다.
+      const baseline = !w.last_checked_at && prev.length === 0;
 
       const alerts: NewAlert[] = [];
       const today = new Date(now).toISOString().slice(0, 10);
@@ -286,7 +308,7 @@ Deno.serve(async (req) => {
               : cur.unlimited
                 ? `승인 대상 ${short(cur.spender, 5)} 가 ${symbol} 전량을 가져갈 수 있습니다. 쓰지 않는 승인이면 회수하세요.`
                 : `새 승인 대상 ${short(cur.spender, 5)}`,
-            push: risky,
+            push: baseline ? cur.malicious : risky,
           });
         } else {
           // 기존 승인이 무제한으로 바뀌었거나 악성으로 새로 표시됨
@@ -369,8 +391,16 @@ Deno.serve(async (req) => {
         }
       }
 
-      await sendPush(pushMessages);
-      stats.pushed += pushMessages.length;
+      const pushed = await sendPush(pushMessages);
+      stats.pushed += pushed.sent;
+      if (pushed.deadToken) {
+        // 앱이 삭제됐거나 토큰이 바뀜 → 이 기기 감시를 끈다(앱을 다시 열면 vg_sync_watch 가 되살린다).
+        await sb(`/rest/v1/vg_devices?device_id=eq.${encodeURIComponent(w.device_id)}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ watch_enabled: false }),
+        }).catch(() => {});
+      }
 
       const level = current.some((c) => c.malicious)
         ? "danger"

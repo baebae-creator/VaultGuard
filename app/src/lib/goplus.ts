@@ -364,16 +364,24 @@ export function approvalScoreOf(findings: ApprovalFinding[], phishing: string[])
 
 /** 지갑이 허용한 토큰 승인 목록을 실제로 조회한다. */
 export async function fetchWalletApprovals(chainId: ChainId, address: string) {
-  const url = `https://api.gopluslabs.io/api/v2/token_approval_security/${chainId}?addresses=${address}`;
-  const r = await getJson<GpEnvelope<GpApprovalToken[]>>(url);
+  const url = `https://api.gopluslabs.io/api/v2/token_approval_security/${chainId}?addresses=${address.toLowerCase()}`;
+  // 회수 후 바로 다시 스캔하는 경우가 많아 승인 목록은 10초만 재사용한다.
+  const r = await getJson<GpEnvelope<GpApprovalToken[]>>(url, { cacheMs: 10000, timeout: 15000 });
   if (!r.ok) return { ok: false as const, error: r.error };
-  if (r.data.code !== 1) return { ok: false as const, error: r.data.message || `조회 실패(code ${r.data.code})` };
+  if (r.data.code !== 1) {
+    // GoPlus 는 한도 초과를 HTTP 200 + code(4029 등)로 돌려줄 때가 있다.
+    const limited = /limit|too many|frequen/i.test(r.data.message ?? '') || r.data.code === 4029;
+    return {
+      ok: false as const,
+      error: limited ? 'GoPlus 조회 한도 초과 — 1분 뒤 다시 시도하세요' : r.data.message || `조회 실패(code ${r.data.code})`,
+    };
+  }
   return { ok: true as const, tokens: r.data.result ?? [] };
 }
 
 export async function fetchAddressRisk(chainId: ChainId, address: string) {
-  const url = `https://api.gopluslabs.io/api/v1/address_security/${address}?chain_id=${chainId}`;
-  const r = await getJson<GpEnvelope<GpAddressRisk>>(url);
+  const url = `https://api.gopluslabs.io/api/v1/address_security/${address.toLowerCase()}?chain_id=${chainId}`;
+  const r = await getJson<GpEnvelope<GpAddressRisk>>(url, { cacheMs: 5 * 60000 });
   if (!r.ok) return null;
   if (r.data.code !== 1) return null;
   return r.data.result;
@@ -381,7 +389,7 @@ export async function fetchAddressRisk(chainId: ChainId, address: string) {
 
 export async function fetchTokenSecurity(chainId: ChainId, contract: string) {
   const url = `https://api.gopluslabs.io/api/v1/token_security/${chainId}?contract_addresses=${contract}`;
-  const r = await getJson<GpEnvelope<Record<string, GpTokenSecurity>>>(url);
+  const r = await getJson<GpEnvelope<Record<string, GpTokenSecurity>>>(url, { cacheMs: 5 * 60000 });
   if (!r.ok) return null;
   if (r.data.code !== 1 || !r.data.result) return null;
   return r.data.result[contract.toLowerCase()] ?? Object.values(r.data.result)[0] ?? null;
@@ -389,7 +397,7 @@ export async function fetchTokenSecurity(chainId: ChainId, contract: string) {
 
 export async function fetchContractApproval(chainId: ChainId, contract: string) {
   const url = `https://api.gopluslabs.io/api/v1/approval_security/${chainId}?contract_addresses=${contract}`;
-  const r = await getJson<GpEnvelope<GpContractApproval>>(url);
+  const r = await getJson<GpEnvelope<GpContractApproval>>(url, { cacheMs: 5 * 60000 });
   if (!r.ok) return null;
   if (r.data.code !== 1) return null;
   return r.data.result;

@@ -70,6 +70,100 @@ const BRANDS: Record<string, string[]> = {
   인스타그램: ['instagram.com'],
 };
 
+/**
+ * 도메인·경로에 들어가는 영문 브랜드 토큰 → 공식 도메인.
+ * 한글 브랜드명은 URL 에서 퍼센트 인코딩되므로 위 BRANDS 는 경로를 디코딩한 뒤에만 맞는다.
+ * 짧은 토큰(kb·nh 등)은 오탐이 많아 '-', '.', '/' 로 끊긴 단어일 때만 본다.
+ */
+const BRAND_TOKENS: Record<string, string[]> = {
+  kbstar: ['kbstar.com'],
+  kbbank: ['kbstar.com', 'kbbank.co.kr'],
+  kbcard: ['kbcard.com'],
+  shinhan: ['shinhan.com', 'shinhanbank.net', 'shinhancard.com'],
+  hanabank: ['hanabank.com'],
+  woori: ['wooribank.com', 'wooricard.com', 'woorifg.com'],
+  nonghyup: ['nonghyup.com', 'nhcard.co.kr'],
+  kakao: ['kakao.com', 'kakaobank.com', 'kakaopay.com', 'kakaocorp.com'],
+  kakaobank: ['kakaobank.com'],
+  kakaopay: ['kakaopay.com'],
+  naver: ['naver.com', 'naver.me', 'navercorp.com'],
+  tossbank: ['tossbank.com'],
+  coupang: ['coupang.com'],
+  baemin: ['baemin.com'],
+  upbit: ['upbit.com'],
+  bithumb: ['bithumb.com'],
+  coinone: ['coinone.co.kr'],
+  korbit: ['korbit.co.kr'],
+  binance: ['binance.com'],
+  metamask: ['metamask.io'],
+  google: ['google.com', 'google.co.kr', 'goo.gl'],
+  apple: ['apple.com', 'icloud.com'],
+  icloud: ['icloud.com', 'apple.com'],
+  samsung: ['samsung.com'],
+  microsoft: ['microsoft.com', 'live.com'],
+  paypal: ['paypal.com'],
+  epost: ['epost.go.kr', 'koreapost.go.kr'],
+  korail: ['korail.com', 'letskorail.com'],
+  netflix: ['netflix.com'],
+  instagram: ['instagram.com'],
+  hometax: ['hometax.go.kr'],
+  nhis: ['nhis.or.kr'],
+  cjlogistics: ['cjlogistics.com'],
+  hanjin: ['hanjin.com', 'hanjin.co.kr'],
+};
+const SHORT_BRAND_TOKENS: Record<string, string[]> = {
+  kb: ['kbstar.com', 'kbbank.co.kr', 'kbcard.com'],
+  nh: ['nonghyup.com', 'nhcard.co.kr', 'nhqv.com'],
+  ibk: ['ibk.co.kr'],
+  toss: ['toss.im', 'tossbank.com'],
+  hana: ['hanabank.com', 'hanacard.co.kr'],
+  cj: ['cjlogistics.com', 'cj.net'],
+  nts: ['nts.go.kr'],
+};
+
+/** 유사 도메인(타이포스쿼팅) 비교 대상 — 자주 사칭되는 공식 도메인. */
+const LOOKALIKE_TARGETS = Array.from(
+  new Set([...Object.values(BRANDS).flat(), ...Object.values(BRAND_TOKENS).flat()]),
+).filter((d) => !SHORTENERS.has(d));
+
+/** 두 문자열의 편집 거리(작은 문자열 전용). */
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+/** 0↔o, 1↔l, rn↔m 같은 눈속임 문자를 펴서 비교한다. */
+const deconfuse = (s: string) =>
+  s.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/g, 'o').replace(/[1i|]/g, 'l').replace(/5/g, 's').replace(/3/g, 'e');
+
+/** 공식 도메인과 1~2글자만 다른 도메인이면 그 공식 도메인을 돌려준다. */
+export function lookalikeOf(domain: string): string | null {
+  const name = domain.split('.')[0];
+  if (name.length < 4) return null;
+  for (const official of LOOKALIKE_TARGETS) {
+    if (domain === official || domain.endsWith(`.${official}`)) return null;
+  }
+  for (const official of LOOKALIKE_TARGETS) {
+    const oname = official.split('.')[0];
+    if (oname.length < 4) continue;
+    if (name === oname) return official; // 같은 이름, 다른 TLD (naver.top 등)
+    if (deconfuse(name) === deconfuse(oname)) return official;
+    const d = editDistance(name, oname);
+    if (d === 1 || (d === 2 && oname.length >= 7)) return official;
+  }
+  return null;
+}
+
 export interface DomainInfo {
   registeredAt: string | null;
   ageDays: number | null;
@@ -94,6 +188,7 @@ export interface LinkCheck {
   punycode: boolean;
   suspiciousTld: boolean;
   brand: string | null;
+  lookalike: string | null;
   keywordHits: string[];
   domainInfo: DomainInfo | null;
   score: number;
@@ -111,16 +206,25 @@ export interface TextCheck {
   checkedAt: number;
 }
 
-const cache = new Map<string, DomainInfo | null>();
+const cache = new Map<string, DomainInfo>();
 
 /** 도메인의 등록 정보(RDAP). 실패하면 null — 점수에는 '확인 불가'로 반영한다. */
 export async function lookupDomain(domain: string): Promise<DomainInfo | null> {
-  if (cache.has(domain)) return cache.get(domain) ?? null;
-  const r = await getJson<Record<string, unknown>>(`https://rdap.org/domain/${domain}`, { timeout: 9000 });
+  const hit = cache.get(domain);
+  if (hit) return hit;
+  const r = await getJson<Record<string, unknown>>(`https://rdap.org/domain/${domain}`, {
+    timeout: 9000,
+    accept: 'application/rdap+json, application/json',
+    cacheMs: 0,
+  });
   if (!r.ok) {
-    const info: DomainInfo | null = r.status === 404 ? { registeredAt: null, ageDays: null, registrar: null, status: null, notFound: true } : null;
-    cache.set(domain, info);
-    return info;
+    // 404 만 '등록 정보 없음'으로 확정해 기억한다. 일시적인 네트워크 실패는 기억하지 않는다(다음에 다시 조회).
+    if (r.status === 404) {
+      const info: DomainInfo = { registeredAt: null, ageDays: null, registrar: null, status: null, notFound: true };
+      cache.set(domain, info);
+      return info;
+    }
+    return null;
   }
   const d = r.data as {
     events?: { eventAction?: string; eventDate?: string }[];
@@ -211,14 +315,39 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
 
   // 브랜드 사칭: 공식 도메인이 아닌데 브랜드 이름이 도메인/경로에 들어간 경우.
   let brand: string | null = null;
-  const haystack = `${cleanHost}${u.pathname}`.toLowerCase();
+  let path = u.pathname;
+  try {
+    path = decodeURIComponent(u.pathname);
+  } catch {
+    // 잘못된 인코딩은 원문 그대로 본다.
+  }
+  const haystack = `${cleanHost}${path}`.toLowerCase();
+  const isOfficial = (official: string[]) => official.some((o) => domain === o || domain.endsWith(`.${o}`));
   for (const [name, official] of Object.entries(BRANDS)) {
-    if (name.length < 2) continue;
-    if (!haystack.includes(name.toLowerCase())) continue;
-    if (official.some((o) => domain === o || domain.endsWith(`.${o}`))) continue;
+    if (name.length < 2 || /^[a-z]+$/.test(name)) continue; // 영문은 아래 토큰 규칙으로 본다
+    if (!haystack.includes(name)) continue;
+    if (isOfficial(official)) continue;
     brand = name;
     break;
   }
+  if (!brand) {
+    for (const [name, official] of Object.entries(BRAND_TOKENS)) {
+      if (haystack.includes(name) && !isOfficial(official)) {
+        brand = name;
+        break;
+      }
+    }
+  }
+  if (!brand) {
+    const words = new Set(haystack.split(/[^a-z0-9]+/).filter(Boolean));
+    for (const [name, official] of Object.entries(SHORT_BRAND_TOKENS)) {
+      if (words.has(name) && !isOfficial(official)) {
+        brand = name;
+        break;
+      }
+    }
+  }
+  const lookalike = ipLiteral ? null : lookalikeOf(domain);
 
   const info = ipLiteral ? null : await lookupDomain(domain);
 
@@ -283,6 +412,16 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
     reasons.push(`'${brand}' 이름을 넣었지만 공식 도메인이 아닙니다. 기관 사칭 가능성이 높습니다.`);
     evidence.push({ k: '브랜드 사칭', v: `${brand} (공식 도메인 아님)`, bad: true });
   }
+  // 2년 넘게 운영된 도메인은 우연히 이름이 비슷한 정상 사이트일 수 있어 덜 깎는다.
+  const oldDomain = (info?.ageDays ?? 0) > 730;
+  if (lookalike && !brand) {
+    score -= oldDomain ? 12 : 35;
+    reasons.push(`공식 주소 ${lookalike} 와 한두 글자만 다른 유사 도메인입니다. 대표적인 사칭 수법입니다.`);
+    evidence.push({ k: '유사 도메인', v: `${lookalike} 흉내`, bad: true });
+  } else if (lookalike) {
+    score -= 10;
+    evidence.push({ k: '유사 도메인', v: `${lookalike} 흉내`, bad: true });
+  }
   if (cleanHost.length > 32) {
     score -= 8;
     reasons.push('도메인이 비정상적으로 깁니다. 눈에 띄지 않게 진짜 주소를 뒤에 붙이는 수법입니다.');
@@ -307,6 +446,7 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
     punycode,
     suspiciousTld,
     brand,
+    lookalike,
     keywordHits,
     domainInfo: info,
     score,
@@ -319,11 +459,10 @@ async function analyzeLink(raw: string, text: string): Promise<LinkCheck | null>
 /** 붙여넣은 문자·링크 전체를 검사한다. */
 export async function analyzeText(input: string): Promise<TextCheck> {
   const urls = extractUrls(input);
-  const links: LinkCheck[] = [];
-  for (const u of urls) {
-    const l = await analyzeLink(u, input);
-    if (l) links.push(l);
-  }
+  // 링크 여러 개의 도메인 조회를 동시에 한다(순차로 하면 최대 3×9초).
+  const links = (await Promise.all(urls.map((u) => analyzeLink(u, input)))).filter(
+    (l): l is LinkCheck => l !== null,
+  );
   const keywords = smishingKeywords(input);
   let score = links.length ? Math.min(...links.map((l) => l.score)) : 100;
   if (!links.length) {

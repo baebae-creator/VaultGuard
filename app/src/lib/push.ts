@@ -138,14 +138,7 @@ export async function syncWatch(
 
   try {
     const deviceId = await getDeviceId();
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/vg_sync_watch`, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON,
-        Authorization: `Bearer ${SUPABASE_ANON}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const payload = {
         p_device_id: deviceId,
         p_token: token,
         p_platform: Platform.OS,
@@ -156,8 +149,20 @@ export async function syncWatch(
         p_alert_approval: settings.alerts.approval,
         p_alert_phishing: settings.alerts.phishing,
         p_wallets: wallets,
-      }),
-    });
+    };
+    const post = (fn: string, body: unknown) =>
+      fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON,
+          Authorization: `Bearer ${SUPABASE_ANON}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    // 002 마이그레이션(v2: 토큰 변경 가드)이 있으면 그걸 쓰고, 없으면 001 함수로 내려간다.
+    let res = await post('vg_sync_watch_v2', { ...payload, p_prev_token: token });
+    if (res.status === 404) res = await post('vg_sync_watch', payload);
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       return { kind: 'error', message: `${res.status} ${text.slice(0, 120)}`.trim() };
@@ -172,15 +177,20 @@ export async function removeWatch(): Promise<void> {
   if (Platform.OS === 'web' || !backendConfigured()) return;
   try {
     const deviceId = await getDeviceId();
-    await fetch(`${SUPABASE_URL}/rest/v1/rpc/vg_delete_watch`, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON,
-        Authorization: `Bearer ${SUPABASE_ANON}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ p_device_id: deviceId }),
-    });
+    const token = tokenCache ?? (await AsyncStorage.getItem(TOKEN_KEY));
+    // 002 이후 서버는 device_id + 푸시 토큰이 모두 맞아야 지운다.
+    const del = (body: unknown) =>
+      fetch(`${SUPABASE_URL}/rest/v1/rpc/vg_delete_watch`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON,
+          Authorization: `Bearer ${SUPABASE_ANON}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const res = await del(token ? { p_device_id: deviceId, p_token: token } : { p_device_id: deviceId });
+    if (res.status === 404 && token) await del({ p_device_id: deviceId }); // 001 서버 호환
   } catch {
     // 서버가 없어도 기기 설정은 지워진다.
   }

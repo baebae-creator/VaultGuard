@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, LEVEL, S, T } from '../theme';
 import { Btn, Card, Notice, Pill, ScoreRing, SectionTitle } from '../components/UI';
 import { Dot, Row, ScanButton } from '../components/Controls';
@@ -15,10 +15,30 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
   const [busy, setBusy] = useState(false);
   const [showAllApps, setShowAllApps] = useState(false);
 
+  // 설정 화면으로 보낸 뒤 앱으로 돌아오면 자동으로 다시 읽는다(기록은 남기지 않음).
+  const awaitingReturn = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && awaitingReturn.current) {
+        awaitingReturn.current = false;
+        void scanDevice().then(setDevice);
+      }
+    });
+    return () => sub.remove();
+  }, [setDevice]);
+
+  const openSetting = (kind: Parameters<typeof openDeviceSetting>[0], pkg?: string) => {
+    if (openDeviceSetting(kind, pkg)) awaitingReturn.current = true;
+  };
+
   const run = async () => {
     setBusy(true);
     const d = await scanDevice();
     setDevice(d);
+    if (d.error) {
+      setTimeout(() => setBusy(false), 300);
+      return;
+    }
     const a = analyzeDevice(d);
     logHistory({
       kind: 'device',
@@ -59,9 +79,9 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
             <Text style={[T.display, { marginTop: 6 }]}>원격제어 · 접근성</Text>
           </View>
           <Pill
-            label={real ? '실기기 실측' : '웹 미리보기'}
-            tone={real ? 'green' : 'amber'}
-            icon={real ? 'check' : 'eye'}
+            label={real ? '실기기 실측' : device?.error ? '측정 실패' : '웹 미리보기'}
+            tone={real ? 'green' : device?.error ? 'red' : 'amber'}
+            icon={real ? 'check' : device?.error ? 'alert' : 'eye'}
           />
         </View>
       </View>
@@ -102,7 +122,16 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
         </View>
       </Card>
 
-      {!real ? (
+      {device?.error ? (
+        <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
+          <Notice
+            icon="alert"
+            tone="amber"
+            title="기기 값을 읽지 못했습니다"
+            body={`${device.error}. '다시'를 눌러 재시도하세요. 계속 실패하면 최신 APK로 다시 설치해 주세요.`}
+          />
+        </View>
+      ) : !real ? (
         <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
           <Notice
             icon="info"
@@ -122,7 +151,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
             <Card key={f.id} tone={f.level} pad={14}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Icon
-                  name={f.action === 'overlay' ? 'eye' : f.action === 'settings' ? 'settings' : f.action === 'app' ? 'phone' : 'shieldAlert'}
+                  name={f.action === 'overlay' ? 'eye' : f.action === 'settings' || f.action === 'install' ? 'settings' : f.action === 'app' ? 'phone' : 'shieldAlert'}
                   size={15}
                   color={LEVEL[f.level].fg}
                 />
@@ -139,7 +168,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
                   variant="outline"
                   icon="external"
                   disabled={!real}
-                  onPress={() => openDeviceSetting(f.action!, f.packageName)}
+                  onPress={() => openSetting(f.action!, f.packageName)}
                   style={{ marginTop: 10, alignSelf: 'flex-start' }}
                 />
               ) : null}
@@ -154,7 +183,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
 
       {/* 접근성 */}
       <View style={{ paddingHorizontal: S.screenX }}>
-        <SectionTitle label={`접근성 서비스 ${device?.accessibility.length ?? 0}개 켜짐`} right="설정 열기" onRight={() => real && openDeviceSetting('accessibility')} />
+        <SectionTitle label={`접근성 서비스 ${device?.accessibility.length ?? 0}개 켜짐`} right="설정 열기" onRight={() => real && openSetting('accessibility')} />
       </View>
       <View style={{ paddingHorizontal: S.screenX }}>
         <Card pad={4}>
@@ -164,9 +193,15 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
               <Row
                 icon={a.system ? 'check' : 'alert'}
                 title={a.label}
-                sub={a.packageName}
+                sub={`${a.packageName}${a.system ? '' : a.fromStore === true ? ' · 스토어 설치' : a.fromStore === false ? ' · 직접 설치(출처 미상)' : ''}${a.overlay ? ' · 화면 덮기 허용' : ''}`}
                 tone={a.system ? C.textSub : C.redBright}
-                right={<Pill label={a.system ? '시스템' : '확인 필요'} tone={a.system ? 'neutral' : 'red'} size="xs" />}
+                right={
+                  <Pill
+                    label={a.system ? '시스템' : a.fromStore === false ? '출처 미상' : '확인 필요'}
+                    tone={a.system ? 'neutral' : 'red'}
+                    size="xs"
+                  />
+                }
               />
             </View>
           ))}
@@ -207,7 +242,7 @@ export function DeviceScreen({ go }: { go: (r: Route) => void }) {
                         label="앱 정보"
                         small
                         variant="outline"
-                        onPress={() => openDeviceSetting('app', a.packageName)}
+                        onPress={() => openSetting('app', a.packageName)}
                       />
                     ) : (
                       <Pill label={a.installed ? '설치됨' : '없음'} tone={a.installed ? 'amber' : 'neutral'} size="xs" />

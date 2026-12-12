@@ -194,11 +194,42 @@ async function scanSolana(address: string): Promise<WalletReport> {
   }
 
   const accounts: SolTokenAccount[] = [];
-  for (const r of acctResults) if (r.ok) accounts.push(...(r.data.value ?? []));
+  let tokenCallsFailed = 0;
+  for (const r of acctResults) {
+    if (r.ok) accounts.push(...(r.data.value ?? []));
+    else tokenCallsFailed++;
+  }
+  const tokensUnknown = tokenCallsFailed === acctResults.length;
 
   const sol = (bal.data.value ?? 0) / 1e9;
   const findings: ApprovalFinding[] = [];
   let delegates = 0;
+
+  if (tokensUnknown) {
+    // 토큰 계정·위임 조회가 실패했는데 '0건'이라고 단정하면 거짓 안심이 된다.
+    findings.push({
+      id: 'sol-token-unknown',
+      tokenSymbol: '확인 불가',
+      tokenName: 'SPL 토큰 계정 조회 실패',
+      tokenAddress: '',
+      spender: '',
+      spenderName: '공개 RPC 응답 없음',
+      spenderTag: null,
+      amountText: '미확인',
+      unlimited: false,
+      level: 'warn',
+      deduct: 10,
+      reasons: [
+        '공개 Solana RPC가 토큰 계정 조회(getTokenAccountsByOwner)를 거부해 위임(Delegate) 여부를 확인하지 못했습니다.',
+        '이 결과는 “위임 없음”이 아닙니다. 잠시 후 다시 조회하거나 팬텀·솔플레어의 승인된 앱 목록을 직접 확인하세요.',
+      ],
+      malicious: false,
+      verified: false,
+      doubt: false,
+      trusted: false,
+      decimals: 0,
+    });
+  }
 
   const decimalsOf = (v?: { decimals: number }) => (v && Number.isFinite(v.decimals) ? v.decimals : 0);
   const uiOf = (v?: { uiAmount?: number; amount: string; decimals: number }) => {
@@ -312,13 +343,15 @@ async function scanSolana(address: string): Promise<WalletReport> {
     ...base,
     live: true,
     score,
-    level: score >= 80 ? 'safe' : score >= 55 ? 'warn' : 'danger',
+    level: danger ? 'danger' : warn ? 'warn' : 'safe',
     total: findings.length,
     dangerCount: danger,
     warnCount: warn,
     safeCount: findings.filter((f) => f.level === 'safe').length,
     findings,
-    note: `SOL 잔액 ${fmtNum(sol)} SOL · SPL 토큰 계정 ${accounts.length}개 · 위임 ${delegates}건`,
+    note: tokensUnknown
+      ? `SOL 잔액 ${fmtNum(sol)} SOL · 토큰 계정 조회 실패 — 위임 여부 미확인`
+      : `SOL 잔액 ${fmtNum(sol)} SOL · SPL 토큰 계정 ${accounts.length}개 · 위임 ${delegates}건`,
     balanceText: `${fmtNum(sol)} SOL`,
   };
 }

@@ -201,7 +201,7 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
 // 1) 지갑 스캔 (Approve 또는 주소·출금 점검)
 // ---------------------------------------------------------------------------
 function ScanPanel({ go }: { go: (r: Route) => void }) {
-  const { wallets, selected, lastWallet, pro, scansLeft, consume, setLastWallet, logHistory, addWallet, openPro } = useStore();
+  const { wallets, selected, lastWallet, pro, scansLeft, consume, refund, setLastWallet, logHistory, addWallet, openPro } = useStore();
   const [netId, setNetId] = useState<NetId>((selected?.chainId as NetId) ?? 'eth');
   const [address, setAddress] = useState(selected?.address ?? '');
   const [target, setTarget] = useState<'wallet' | 'contract'>('wallet');
@@ -209,6 +209,8 @@ function ScanPanel({ go }: { go: (r: Route) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | RiskLevel>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
+  // 승인이 수백 건인 지갑도 있어 한 번에 30건씩만 그린다.
+  const [visible, setVisible] = useState(30);
   const [contract, setContract] = useState<ContractReport | null>(null);
   const [report, setReport] = useState<ScanReport | null>(
     lastWallet && lastWallet.address.toLowerCase() === (selected?.address ?? '').toLowerCase() ? lastWallet : null,
@@ -260,6 +262,10 @@ function ScanPanel({ go }: { go: (r: Route) => void }) {
       const c = await scanContract(net.goPlus as ChainId, address.trim());
       setContract(c);
       setBusy(false);
+      if (c.error && !c.findings.length) {
+        refund('wallet');
+        return;
+      }
       logHistory({
         kind: 'contract',
         title: `컨트랙트 검사 · ${c.symbol || c.name}`,
@@ -273,8 +279,10 @@ function ScanPanel({ go }: { go: (r: Route) => void }) {
     const r = await scanNetwork(netId, address.trim());
     setReport(r);
     setBusy(false);
+    setVisible(30);
     if (r.error) {
-      setErr(r.error);
+      setErr(`${r.error} — 무료 횟수는 차감하지 않았습니다.`);
+      refund('wallet');
       return;
     }
     if (!isAddressReport(r)) {
@@ -436,7 +444,7 @@ function ScanPanel({ go }: { go: (r: Route) => void }) {
         )}
       </View>
 
-      {walletReport && !walletReport.error ? <ApprovalResult report={walletReport} netId={netId} run={run} filter={filter} setFilter={setFilter} filtered={filtered} expanded={expanded} setExpanded={setExpanded} /> : null}
+      {walletReport && !walletReport.error ? <ApprovalResult report={walletReport} netId={netId} run={run} filter={filter} setFilter={setFilter} filtered={filtered} expanded={expanded} setExpanded={setExpanded} visible={visible} setVisible={setVisible} /> : null}
       {addressReport && !addressReport.error ? <AddressResult report={addressReport} /> : null}
 
       {target === 'contract' && contract ? (
@@ -495,6 +503,8 @@ function ApprovalResult({
   filtered,
   expanded,
   setExpanded,
+  visible,
+  setVisible,
 }: {
   report: WalletReport;
   netId: NetId;
@@ -504,6 +514,8 @@ function ApprovalResult({
   filtered: WalletReport['findings'];
   expanded: string | null;
   setExpanded: (v: string | null) => void;
+  visible: number;
+  setVisible: (v: number) => void;
 }) {
   const net = networkOf(report.netId ?? netId);
   const revoke = (spender: string) => {
@@ -547,7 +559,7 @@ function ApprovalResult({
       </Card>
 
       <View style={{ paddingHorizontal: S.screenX, flexDirection: 'row', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-        <MiniPill label={`전체 ${report.total}`} active={filter === 'all'} onPress={() => setFilter('all')} />
+        <MiniPill label={`전체 ${report.total}`} active={filter === 'all'} onPress={() => { setFilter('all'); setVisible(30); }} />
         <MiniPill label={`위험 ${report.dangerCount}`} active={filter === 'danger'} onPress={() => setFilter('danger')} tone={C.redBright} />
         <MiniPill label={`주의 ${report.warnCount}`} active={filter === 'warn'} onPress={() => setFilter('warn')} tone={C.amberBright} />
         <MiniPill label={`안전 ${report.safeCount}`} active={filter === 'safe'} onPress={() => setFilter('safe')} tone={C.greenBright} />
@@ -555,9 +567,17 @@ function ApprovalResult({
 
       <View style={{ paddingHorizontal: S.screenX, marginTop: 10, gap: 8 }}>
         {filtered.length === 0 ? (
-          <Empty title="해당 항목이 없습니다" body="다른 등급을 선택해 보세요." icon="check" />
+          report.total === 0 ? (
+            <Empty
+              icon="shieldCheck"
+              title={`${net.ticker} 위임·승인 항목이 없습니다`}
+              body="이 지갑에는 현재 위임된 토큰 승인이 없습니다. 새 승인은 실시간 감시(Pro)에서 알려 드립니다."
+            />
+          ) : (
+            <Empty title="해당 항목이 없습니다" body="다른 등급을 선택해 보세요." icon="check" />
+          )
         ) : (
-          filtered.map((f) => {
+          filtered.slice(0, visible).map((f) => {
             const open = expanded === f.id;
             return (
               <Card key={f.id} pad={0} tone={f.level === 'safe' ? undefined : f.level} style={{ overflow: 'hidden' }}>
@@ -642,6 +662,15 @@ function ApprovalResult({
             );
           })
         )}
+        {filtered.length > visible ? (
+          <Btn
+            label={`${Math.min(30, filtered.length - visible)}건 더 보기 (남은 ${filtered.length - visible}건)`}
+            small
+            variant="outline"
+            onPress={() => setVisible(visible + 30)}
+            style={{ alignSelf: 'center', marginTop: 4 }}
+          />
+        ) : null}
       </View>
 
       <Text style={styles.footNote}>

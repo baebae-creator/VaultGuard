@@ -16,7 +16,8 @@ import { Icon } from './Icon';
 
 /** 코인 배지 — 색 원 안에 심볼 앞 글자. 로고 저작권 없이 코인을 구분한다. */
 export function CoinBadge({ net, size = 36 }: { net: Network; size?: number }) {
-  const label = net.ticker.replace(/[^A-Z]/g, '').slice(0, net.ticker.length > 3 ? 2 : 3);
+  const label = net.ticker.length <= 4 ? net.ticker : net.ticker.slice(0, 2);
+  const fs = net.ticker.length >= 4 ? size * 0.23 : size * 0.31;
   return (
     <View
       style={{
@@ -30,7 +31,7 @@ export function CoinBadge({ net, size = 36 }: { net: Network; size?: number }) {
         borderColor: 'rgba(255,255,255,0.18)',
       }}
     >
-      <Text style={{ fontSize: size * 0.3, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.2 }}>{label}</Text>
+      <Text style={{ fontSize: fs, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 }}>{label}</Text>
     </View>
   );
 }
@@ -190,7 +191,7 @@ function SheetBody({
         ) : null}
       </View>
 
-      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {total === 0 ? (
           <Text style={{ padding: 24, textAlign: 'center', fontSize: 12, color: C.textFaint }}>검색 결과가 없습니다.</Text>
         ) : null}
@@ -204,7 +205,7 @@ function SheetBody({
         ))}
       </ScrollView>
 
-      <Text style={{ paddingHorizontal: S.screenX, fontSize: 10, lineHeight: 15, color: C.textFaint }}>
+      <Text style={{ paddingHorizontal: S.screenX, paddingTop: 8, fontSize: 10, lineHeight: 15, color: C.textFaint }}>
         주소를 붙여 넣으면 코인을 자동으로 인식합니다. 온체인 실시간 조회가 아직 없는 코인은 형식 검사·주소 대조만 지원합니다.
       </Text>
     </View>
@@ -284,7 +285,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 22,
     borderWidth: 1,
     borderColor: C.border,
-    maxHeight: '84%',
+    height: '82%',
     paddingTop: 8,
   },
   grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: C.surfaceHi, alignSelf: 'center', marginBottom: 12 },

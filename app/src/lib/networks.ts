@@ -543,11 +543,11 @@ export const explorerUrl = (netId: string, address: string): string | null => {
 
 /** 트론 USDT처럼 '어느 네트워크의 토큰인지'를 사람이 읽을 수 있게. */
 export const networkNote = (n: Network): string => {
-  if (n.token) return '이더리움(ERC-20) 토큰 · 지갑 주소로 검사';
-  if (n.family === 'evm' && n.approve) return 'EVM 호환 체인 · 토큰 승인(Approve) 스캔';
-  if (n.family === 'evm') return 'EVM 체인 · 주소 평판 점검(승인 API 미지원)';
-  if (n.id === 'sol') return 'SOL · 토큰 위임(Delegate) 스캔';
-  if (n.id === 'trx') return 'TRX · TRC-20 승인 스캔';
+  if (n.token) return 'ERC-20 토큰 · 지갑 주소로 검사';
+  if (n.family === 'evm' && n.approve) return 'EVM · 승인(Approve) 스캔';
+  if (n.family === 'evm') return 'EVM · 주소 평판 점검';
+  if (n.id === 'sol') return 'SOL · 위임(Delegate) 스캔';
+  if (n.id === 'trx') return 'TRX · TRC-20 승인';
   if (n.approve) return 'Approve 스캔';
   return 'Approve 없음 · 주소·출금 점검';
 };
