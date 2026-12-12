@@ -35,9 +35,12 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     setLastWallet,
     logHistory,
     watch,
+    consume,
+    scansLeft,
   } = useStore();
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!busy) return;
@@ -96,12 +99,18 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
     if (busy) return;
     setBusy(true);
     setStep(0);
+    setNotice(null);
     const started = Date.now();
     const target = selected ?? wallets[0] ?? null;
+    const canWallet = !!target && (pro || scansLeft('wallet') > 0);
+    if (target && canWallet) consume('wallet');
     const [d, w] = await Promise.all([
       scanDevice(),
-      target ? scanWallet(target.chainId, target.address) : Promise.resolve<WalletReport | null>(null),
+      target && canWallet ? scanWallet(target.chainId, target.address) : Promise.resolve<WalletReport | null>(null),
     ]);
+    if (target && !canWallet) {
+      setNotice('오늘 무료 지갑 스캔을 다 사용해 기기만 진단했습니다. Pro는 무제한입니다.');
+    }
     setDevice(d);
     if (w) setLastWallet(w);
     const da = analyzeDevice(d);
@@ -217,8 +226,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
           />
 
           {busy ? (
-            <View style={{ marginTop: 14, gap: 8 }}>
-              {STEPS.map((s, i) => {
+            <View style={{ marginTop: 14, gap: 8 }}>              {STEPS.map((s, i) => {
                 const done = step > i;
                 const now = step === i;
                 return (
@@ -243,6 +251,12 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                   </View>
                 );
               })}
+            </View>
+          ) : null}
+
+          {notice && !busy ? (
+            <View style={{ marginTop: 12 }}>
+              <Notice icon="info" tone="amber" body={notice} />
             </View>
           ) : null}
         </View>
