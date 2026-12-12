@@ -1,110 +1,115 @@
 #!/usr/bin/env python3
-"""VaultGuard 런처 아이콘 — 순수 타이포그래피 'VG.' (Oxanium ExtraBold).
+"""VaultGuard 런처 아이콘 — ApexQuant(AQ.)와 같은 규칙의 'VG.'
 
-앱 안쪽 헤더(자물쇠 프리즘 + VAULTGUARD)는 그대로 두고, 바탕화면에 보이는
-런처 아이콘만 글씨 아이콘으로 바꾼다. 옆에 놓이는 구루픽('G.')과 같은 규칙:
-  · #0B0D12 다크 판 위에 굵은 흰 글씨
-  · 오른쪽 아래 에메랄드 점(#10B981)
+사용자 요청(2026-12-12): "글자 크기는 AQ 크기로 통일" — 즉 ApexQuant 아이콘과
+같은 글꼴(Oxanium ExtraBold), 같은 크기(적응형 전경 300px · icon.png 430px),
+같은 초록 점(#22C55E), 같은 어두운 바탕(#0B0E14)으로 VG. 를 다시 그린다.
+
+ApexQuant 자산에서 실측한 값(1024 판 기준):
+  · 전경(300px): 대문자 높이 207, 글자 잉크 279~670, 초록 점 지름 45, 점 중심 y 608
+  · icon.png(430px): 대문자 높이 297, 글자 잉크 180~741, 초록 점 지름 65, 점 중심 y 649
+  · 점 지름 = 0.15em, 점 간격 = 0.157em, 점 중심 = 기준선 + 0.107em
+Oxanium ExtraBold 는 300px 에서 대문자 높이가 정확히 207 로 같아, 같은 px 크기를 쓰면
+ApexQuant 와 글자 높이가 픽셀 단위로 일치한다.
 
 사용:
     python3 scripts/launcher_assets.py
-
-큰 글씨로 렌더 → 잉크(불투명 픽셀) 경계로 잘라 → 목표 폭에 맞춰 축소 → 가운데 배치.
-그래서 글꼴의 좌우 여백(side bearing)에 상관없이 아이콘마다 크기가 똑같이 맞는다.
 """
-import asyncio
-import base64
-import io
 import os
+
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "app", "assets")
 FONT = os.path.join(ASSETS, "fonts", "Oxanium-ExtraBold.ttf")
-BG = "#0B0D12"
-GREEN = "#10B981"
-WHITE = "#FFFFFF"
-RENDER = 4096
 
-if os.environ.get("VG_PW_LIBS"):
-    os.environ["LD_LIBRARY_PATH"] = os.environ["VG_PW_LIBS"] + ":" + os.environ.get("LD_LIBRARY_PATH", "")
+BG = (11, 14, 20, 255)  # #0B0E14 — ApexQuant 아이콘과 같은 바탕
+WHITE = (245, 247, 250, 255)  # #F5F7FA
+GREEN = (34, 197, 94, 255)  # #22C55E
+RADIUS = 225  # icon.png 모서리(1024 기준, ApexQuant 실측값)
 
-from playwright.async_api import async_playwright  # noqa: E402
-from PIL import Image  # noqa: E402
+TEXT = "VG"
 
 
-def font_face() -> str:
-    with open(FONT, "rb") as f:
-        b64 = base64.b64encode(f.read()).decode()
-    return f"@font-face{{font-family:VGX;src:url(data:font/ttf;base64,{b64}) format('truetype');font-weight:800;}}"
+def mark_layer(size: int, text_px: int, color=WHITE, dot=GREEN, cap_center: int | None = None) -> Image.Image:
+    """투명 판 위에 'VG' + 오른쪽 초록 점을 그린다(잉크 기준 배치)."""
+    font = ImageFont.truetype(FONT, text_px)
+    bbox = font.getbbox(TEXT)  # (left, top, right, bottom) — 원점은 텍스트 기준점
+    ink_w = bbox[2] - bbox[0]
+    cap_h = bbox[3] - bbox[1]
+
+    dot_d = round(text_px * 0.15)
+    gap = round(text_px * 0.157)
+    dot_dy = round(text_px * 0.107)
+    if cap_center is None:
+        cap_center = size // 2
+
+    group_w = ink_w + gap + dot_d
+    # ApexQuant 와 같은 광학 중심(판 폭의 50.8%)에 둔다 — 글자·점 묶음이 살짝 오른쪽.
+    left = size * 0.5078 - group_w / 2
+    x0 = left - bbox[0]
+    y0 = cap_center - (bbox[1] + bbox[3]) / 2
+
+    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.text((x0, y0), TEXT, font=font, fill=color)
+
+    dot_cx = left + ink_w + gap + dot_d / 2
+    dot_cy = y0 + bbox[3] + dot_dy
+    d.ellipse(
+        [dot_cx - dot_d / 2, dot_cy - dot_d / 2, dot_cx + dot_d / 2, dot_cy + dot_d / 2],
+        fill=dot,
+    )
+    return layer
 
 
-def wordmark_html(color: str, dot: str) -> str:
-    return f"""<html><head><meta charset="utf-8"><style>
-      {font_face()}
-      html,body{{margin:0;padding:0;background:transparent;}}
-      #t{{position:absolute;left:120px;top:120px;font-family:VGX;font-weight:800;
-          font-size:1100px;line-height:1;letter-spacing:-0.02em;color:{color};white-space:pre;}}
-      /* 마침표는 글꼴의 네모 점이 아니라 동그라미 — 구루픽 아이콘과 같은 규칙 */
-      #d{{display:inline-block;width:0.2em;height:0.2em;border-radius:50%;background:{dot};
-          margin-left:0.07em;vertical-align:baseline;}}
-    </style></head><body><div id="t">VG<span id="d"></span></div></body></html>"""
+def rounded_bg(size: int) -> Image.Image:
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(canvas).rounded_rectangle([0, 0, size - 1, size - 1], radius=RADIUS, fill=BG)
+    return canvas
 
 
-async def render_wordmark(page, color: str, dot: str) -> Image.Image:
-    await page.set_content(wordmark_html(color, dot))
-    await page.wait_for_timeout(250)
-    raw = await page.screenshot(omit_background=True, clip={"x": 0, "y": 0, "width": RENDER, "height": RENDER})
-    img = Image.open(io.BytesIO(raw)).convert("RGBA")
-    bbox = img.split()[3].point(lambda a: 255 if a > 8 else 0).getbbox()
-    if not bbox:
-        raise RuntimeError("글씨를 렌더하지 못했습니다")
-    return img.crop(bbox)
+def save(img: Image.Image, name: str) -> None:
+    path = os.path.join(ASSETS, name)
+    img.save(path)
+    print(f"{name:32s} {img.size[0]}x{img.size[1]}")
 
 
-def compose(mark: Image.Image, size: int, width_ratio: float, bg: str | None, out: str) -> None:
-    """잉크 폭을 width_ratio×size 에 맞춰 축소해 가운데 놓는다."""
-    target_w = max(1, int(round(size * width_ratio)))
-    scale = target_w / mark.width
-    w = target_w
-    h = max(1, int(round(mark.height * scale)))
-    small = mark.resize((w, h), Image.LANCZOS)
+def build() -> None:
+    # 1) 런처 아이콘 — 둥근 다크 판 + 430px 글씨 (ApexQuant icon.png 와 같은 대문자 높이)
+    icon = rounded_bg(1024)
+    icon.alpha_composite(mark_layer(1024, 430, cap_center=455))
+    save(icon, "icon.png")
 
-    canvas = Image.new("RGBA", (size, size), bg if bg else (0, 0, 0, 0))
-    # 세로는 글씨 잉크(대문자 높이 + 아래 점)의 중앙을 판 중앙에 둔다.
-    canvas.alpha_composite(small, ((size - w) // 2, (size - h) // 2))
-    canvas.save(os.path.join(ASSETS, out))
-    print(f"{out:34s} {size}x{size}  ink={w}x{h}  bg={bg or 'transparent'}")
+    # 2) 적응형 전경 — 투명 배경 + 300px 글씨, 안전 원(지름 66%) 안쪽
+    save(mark_layer(1024, 300, cap_center=473), "android-icon-foreground.png")
 
+    # 3) 적응형 배경 — 단색 판
+    save(Image.new("RGBA", (1024, 1024), BG), "android-icon-background.png")
 
-VARIANTS = [
-    # 파일, 캔버스, 잉크 폭 비율, 배경
-    # 적응형 전경은 '안전 원(지름 = 판의 66%)' 안에 들어오게 0.60 으로 둔다.
-    ("icon.png", 1024, 0.62, BG),
-    ("android-icon-foreground.png", 1024, 0.60, None),
-    ("splash-icon.png", 1024, 0.78, None),
-    ("favicon.png", 96, 0.66, BG),
-]
+    # 4) 모노크롬 — 같은 모양을 흰색만으로(테마 아이콘)
+    save(mark_layer(1024, 300, color=(255, 255, 255, 255), dot=(255, 255, 255, 255), cap_center=473), "android-icon-monochrome.png")
 
+    # 5) 스플래시 — ApexQuant 와 같이 배경 없이 글자만, icon.png 배치의 0.535배
+    save(mark_layer(512, round(430 * 0.535), cap_center=round(455 * 0.535)), "splash-icon.png")
 
-async def build():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        page = await browser.new_page(viewport={"width": RENDER, "height": RENDER}, device_scale_factor=1)
+    # 6) 파비콘 — 둥근 판 위 39px(대문자 높이 27)
+    fav = rounded_bg(64).resize((64, 64), Image.LANCZOS)
+    fav.alpha_composite(mark_layer(64, 39))
+    save(fav, "favicon.png")
 
-        colored = await render_wordmark(page, WHITE, GREEN)
-        mono = await render_wordmark(page, WHITE, WHITE)
-
-        for out, size, ratio, bg in VARIANTS:
-            compose(colored, size, ratio, bg, out)
-        compose(mono, 1024, 0.60, None, "android-icon-monochrome.png")
-
-        # 적응형 아이콘 배경은 단색 판(전경과 같은 톤).
-        Image.new("RGBA", (1024, 1024), BG).save(os.path.join(ASSETS, "android-icon-background.png"))
-        print(f"{'android-icon-background.png':34s} 1024x1024  solid {BG}")
-
-        # 눈으로 확인할 미리보기 — 런처 타일(스퀴클) 안에 넣은 모습.
-        await browser.close()
+    # 7) 검수용 비교 이미지 — ApexQuant 옆에 나란히
+    aq = Image.open(os.path.join(ROOT, "..", "apexvault", "assets", "icon.png")).convert("RGBA")
+    aq = aq.resize((320, 320), Image.LANCZOS)
+    vg = icon.resize((320, 320), Image.LANCZOS)
+    tile = Image.new("RGBA", (720, 400), (7, 8, 12, 255))
+    tile.alpha_composite(aq, (30, 40))
+    tile.alpha_composite(vg, (390, 40))
+    outs = os.path.join(ROOT, "shots")
+    os.makedirs(outs, exist_ok=True)
+    tile.save(os.path.join(outs, "icon_compare_aq_vg.png"))
+    print("shots/icon_compare_aq_vg.png  720x400")
 
 
 if __name__ == "__main__":
-    asyncio.run(build())
+    build()
