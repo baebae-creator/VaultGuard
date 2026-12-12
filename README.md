@@ -110,6 +110,7 @@ npx expo export --platform android --output-dir dist-android   # 안드로이드
 
 ```bash
 python3 scripts/shoot.py              # app/dist 를 8095 포트로 띄우고 shots/*.png 저장
+python3 scripts/check_apis.py         # GoPlus·RDAP·DoH 실응답 스모크 테스트
 ```
 
 - 웹 빌드에서는 네이티브 기기 점검이 **예시 값**(Galaxy S23+ · 웹 미리보기 배지)으로 표시됩니다.
