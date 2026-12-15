@@ -10,6 +10,7 @@ import { analyzeDevice, dangerCombos, deviceScanReal, openDeviceSetting, scanDev
 import { approvalScoreOf, shortAddr, type WalletReport } from '../lib/goplus';
 import { networkOf } from '../lib/networks';
 import { isAddressReport, scanNetwork } from '../lib/multichain';
+import { quantumHeadline } from '../lib/quantum';
 import { DangerBanner, SosModal } from '../components/Emergency';
 import { relTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -33,6 +34,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
   const {
     device,
     lastWallet,
+    lastQuantum,
     selected,
     wallets,
     history,
@@ -395,6 +397,40 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
             </View>
           </Card>
         )}
+      </View>
+
+      {/* 양자 내성 */}
+      <View style={{ paddingHorizontal: S.screenX }}>
+        <SectionTitle label={t('home.quantumTitle')} right={t('q.open')} onRight={() => go({ name: 'wallet', mode: 'quantum' })} />
+      </View>
+      <View style={{ paddingHorizontal: S.screenX }}>
+        <Card pad={15} onPress={() => go({ name: 'wallet', mode: 'quantum' })}>
+          <Row
+            icon="shield"
+            title={t('home.quantumTitle')}
+            sub={
+              lastQuantum && lastQuantum.verdict
+                ? `${networkOf(lastQuantum.netId).ticker} · ${quantumHeadline(lastQuantum, lang)}`
+                : t('home.quantumBody')
+            }
+            tone={lastQuantum?.verdict ? LEVEL[lastQuantum.verdict.level].fg : C.textSub}
+            right={
+              lastQuantum?.verdict?.score != null ? (
+                <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: LEVEL[lastQuantum.verdict.level].fg, fontVariant: ['tabular-nums'] }}>
+                    {lastQuantum.verdict.score}
+                  </Text>
+                  <LevelPill level={lastQuantum.verdict.level} size="xs" />
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={{ fontSize: 10.5, color: C.textFaint }}>{t('home.quantumNone')}</Text>
+                  <Icon name="chevronRight" size={15} color={C.textFaint} />
+                </View>
+              )
+            }
+          />
+        </Card>
       </View>
 
       {/* 빠른 점검 */}

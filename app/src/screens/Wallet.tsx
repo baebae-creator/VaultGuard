@@ -31,12 +31,13 @@ import { isAddressReport, relTime, scanNetwork, type AddressReport, type ScanRep
 import { compareAddresses, checksumStateFor, type ChecksumState } from '../lib/checksum';
 import { permissionGranted, pushBackendConfigured } from '../lib/push';
 import { useT } from '../lib/i18n';
+import { QuantumPanel } from './Quantum';
 import { planPerMonth, planPrice, useStore } from '../store';
 import type { Route } from '../nav';
 import type { RiskLevel } from '../theme';
 import type { Key } from '../lib/i18n';
 
-type Mode = 'approve' | 'compare' | 'watch';
+type Mode = 'approve' | 'compare' | 'watch' | 'quantum';
 
 /** 코인별 예시 주소 — 실제 공개 주소만 넣는다(데모·검수용). */
 const SAMPLES: Partial<Record<NetId, string>> = {
@@ -145,11 +146,13 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
       ? pro
         ? t('wallet.pillWatch')
         : t('wallet.pillWatchFree')
-      : mode === 'compare'
-        ? t('wallet.pillCompare')
-        : pro
-          ? t('wallet.pillPro')
-          : t('wallet.pillFree', { n: scansLeft('wallet') });
+      : mode === 'quantum'
+        ? t('q.pill')
+        : mode === 'compare'
+          ? t('wallet.pillCompare')
+          : pro
+            ? t('wallet.pillPro')
+            : t('wallet.pillFree', { n: scansLeft('wallet') });
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -175,6 +178,7 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
               { key: 'approve', label: t('wallet.tabScan') },
               { key: 'compare', label: t('wallet.tabCompare') },
               { key: 'watch', label: t('wallet.tabWatch') },
+              { key: 'quantum', label: t('q.tabLabel') },
             ] as { key: Mode; label: string }[]
           ).map((tab) => {
             const on = mode === tab.key;
@@ -198,6 +202,7 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
       {mode === 'approve' ? <ScanPanel go={go} /> : null}
       {mode === 'compare' ? <ComparePanel /> : null}
       {mode === 'watch' ? <WatchPanel go={go} /> : null}
+      {mode === 'quantum' ? <QuantumPanel /> : null}
     </ScrollView>
   );
 }

@@ -43,6 +43,12 @@
 | 도메인 나이 | `GET rdap.org/domain/{domain}` | 등록일·등록기관 → "만든 지 N일" |
 | 메일 인증 | `GET cloudflare-dns.com/dns-query` (DoH) | MX · SPF · DMARC 정책 |
 | 유출 이력 | `POST /functions/v1/vaultguard-hibp` | 서버에 HIBP 키 필요. 미연결 시 안내만 |
+| 양자 노출(EVM) | `eth_getTransactionCount` · `eth_getBalance` · `eth_getCode` (publicnode/drpc 무인증 RPC) | nonce ≥ 1 = 서명 이력 = 공개키 온체인 노출. 코드가 있으면 컨트랙트(키 없음), `0xef0100` 이면 EIP-7702 위임 |
+| 양자 노출(BTC) | `GET mempool.space/api/address/{addr}` | `spent_txo_count` > 0 = 지출(서명) 이력 = 공개키 노출 |
+| 양자 노출(DOGE/LTC/BCH) | `GET api.blockcypher.com/v1/{coin}/main/addrs/{addr}` | `total_sent` > 0 |
+| 양자 노출(TRON) | `GET apilist.tronscanapi.com/api/account?address=` | `transactions_out` / `transactions_in` / 토큰 보유 |
+| 양자 노출(XRP) | `POST xrplcluster.com account_info` | `Sequence` = 서명 횟수, `Balance` |
+| 양자 노출(SOL) | `getBalance` · `getSignaturesForAddress` | 솔라나는 주소가 곧 Ed25519 공개키 → 구조적 노출 |
 | 기기 점검 | 네이티브 모듈 `VaultGuardScanner` | 켜진 접근성 서비스, 원격제어 앱 설치 여부, 화면 덮기/출처 미상/개발자 옵션/USB 디버깅/화면 잠금 |
 
 지원 체인: 이더리움(1) · BNB(56) · 폴리곤(137) · 베이스(8453) · 아비트럼(42161).
@@ -55,6 +61,7 @@
 - **링크**: 도메인 나이(<30일 −45, <90일 −30, <1년 −12) · 단축URL −18 · 의심 TLD −20 · 푸니코드 −30 · IP −30 · HTTP −12 · 브랜드 사칭 −28 · 스미싱 단어 −6/개.
 - **이메일**: 도메인(MX·SPF·DMARC·나이) + 2FA 체크리스트(총 100점) + 유출 이력. 2FA를 아직 확인하지 않으면 점수에서 제외(미확인 표시).
 - **주소 대조**: 원본/붙여넣기 비교 + EIP-55 체크섬(keccak-256) + 앞6/뒤4 일치 여부 + GoPlus 평판.
+- **양자 내성**: 100에서 감점 — 서명 이력으로 공개키 노출 −55 · 솔라나 구조적 노출 −40 · 수신 재사용 −8 · 노출된 주소에 잔액 −10 · 서명 10건 이상 −8 · EIP-7702 위임 −5. 컨트랙트(키 없음)는 100. 가중치는 `src/lib/quantum-core.ts` 의 `QUANTUM_WEIGHTS`.
 
 ---
 
@@ -93,6 +100,11 @@ supabase/
 - 무료: 지갑 1개, 승인 스캔 하루 2회, 링크 3회, 이메일 1회. 기기 점검·주소 대조는 무제한.
 - Pro: **월 2,900원 / 연 24,000원(31% 할인, 월 2,000원꼴)** — 승인 스캔·링크·이메일 무제한, 다중 지갑, 실시간 감시 푸시, 접근성 변화 알림.
 - 결제는 `src/lib/pro.ts`의 모의 구현이며, 출시 시 RevenueCat/Play Billing으로 교체합니다(상품 ID `vg.pro.monthly` / `vg.pro.yearly`).
+
+### 양자 내성 스캐너 · ML-KEM-768 백업 (0.2.0)
+- **지갑 탭 → `Quantum`**: 공개 주소만 넣으면 그 주소의 **공개키가 이미 온체인에 드러났는지**를 0~100 Quantum Readiness Score로 보여 주고, 감점 내역(`왜 이 점수인가`)과 대응 가이드(새 주소로 분산, 수신 전용 유지, ML-DSA 지갑 대기, EIP-7702 위임 해제 등)를 함께 표시합니다. 판정 규칙은 `src/lib/quantum-core.ts`(순수 함수) · 조회는 `src/lib/quantum.ts`.
+- **양자내성 백업**: 진단 리포트 + 복구 체크리스트를 **NIST FIPS 203 ML-KEM-768**로 캡슐화하고 HKDF-SHA256으로 만든 AES-256-GCM 키로 본문을 잠급니다(`src/lib/pqc.ts`). 64바이트 시드는 `expo-secure-store`(Android Keystore)에, 암호문은 AsyncStorage에 둡니다(`src/lib/pqc-store.ts`). 화면에는 `Powered by NIST FIPS 203 (ML-KEM-768)` 표기. 암호문은 `VGQ1:` 문자열로 내보내고 다시 붙여넣어 복호화할 수 있습니다.
+- **테스트**: `npm test` (vitest) — 판정 규칙·응답 해석 27건 + ML-KEM 봉인/해제·변조 탐지·규격 크기 17건. `ci.yml`과 `build-apk.yml`이 테스트를 먼저 돌리고, 실패하면 APK를 만들지 않습니다.
 
 ---
 
@@ -204,6 +216,8 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 - "유출 이력"은 HIBP 키가 없으면 비어 있습니다 — 도메인·2FA 점수는 그대로 동작.
 - 기기 점검은 Android 전용입니다(iOS는 예시 화면).
 - 실시간 감시의 `is_pro`는 아직 앱이 보낸 값을 신뢰합니다. 출시 전 서버 영수증 검증이 필요합니다.
+- 양자 노출 조회는 EVM 전 체인 · BTC · DOGE/LTC/BCH · SOL · TRX · XRP 만 실시간입니다(ADA·XLM·TON·NEAR·APT 등은 화면에 '연결 준비 중'으로 정확히 표시).
+- ML-KEM 백업은 이 기기 키로만 열립니다 — 기기를 초기화하면 저장된 백업도 열 수 없습니다(그래서 '복구 체크리스트'를 백업 안에 넣어 두었습니다).
 - 다음: 접근성 서비스 변화 실시간 감지(WorkManager), NFT 승인(ERC-721/1155), Solana 지원, Revoke 딥링크 정확도 개선.
 
 ---

@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WalletReport } from './lib/goplus';
 import type { DeviceReport } from './lib/device';
+import type { QuantumReport } from './lib/quantum';
 import { detectLang, LangProvider, type Lang } from './lib/i18n';
 import {
   pushStateLabel,
@@ -56,7 +57,7 @@ export interface SavedWallet {
 
 export interface HistoryItem {
   id: string;
-  kind: 'device' | 'wallet' | 'contract' | 'link' | 'address' | 'email';
+  kind: 'device' | 'wallet' | 'contract' | 'link' | 'address' | 'email' | 'quantum';
   title: string;
   score: number;
   level: RiskLevel;
@@ -85,6 +86,8 @@ interface Persisted {
   selected: { address: string; chainId: string } | null;
   device: DeviceReport | null;
   lastWallet: WalletReport | null;
+  /** 마지막 양자 내성 점검 결과 — 홈 카드·백업에 그대로 쓴다. */
+  lastQuantum: QuantumReport | null;
   history: HistoryItem[];
   quota: Quota;
   email: string;
@@ -103,6 +106,7 @@ const DEFAULT: Persisted = {
   selected: null,
   device: null,
   lastWallet: null,
+  lastQuantum: null,
   history: [],
   quota: { date: '', wallet: 0, link: 0, email: 0 },
   email: '',
@@ -165,6 +169,7 @@ interface Store extends Persisted {
   selectWallet: (address: string, chainId: string) => void;
   setDevice: (d: DeviceReport | null) => void;
   setLastWallet: (r: WalletReport | null) => void;
+  setLastQuantum: (r: QuantumReport | null) => void;
   logHistory: (h: Omit<HistoryItem, 'id' | 'at'> & { at?: number }) => void;
   clearHistory: () => void;
   /** 실제 스캔을 실행할 때만 무료 횟수를 1회 센다. */
@@ -329,6 +334,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setDevice = useCallback((d: DeviceReport | null) => setState((s) => ({ ...s, device: d })), []);
   const setLastWallet = useCallback((r: WalletReport | null) => setState((s) => ({ ...s, lastWallet: r })), []);
+  const setLastQuantum = useCallback((r: QuantumReport | null) => setState((s) => ({ ...s, lastQuantum: r })), []);
 
   const logHistory = useCallback((h: Omit<HistoryItem, 'id' | 'at'> & { at?: number }) => {
     setState((s) => ({
@@ -419,6 +425,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       selectWallet,
       setDevice,
       setLastWallet,
+      setLastQuantum,
       logHistory,
       clearHistory,
       consume,
@@ -452,6 +459,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     selectWallet,
     setDevice,
     setLastWallet,
+    setLastQuantum,
     logHistory,
     clearHistory,
     consume,
