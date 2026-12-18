@@ -97,14 +97,14 @@ supabase/
 ```
 
 ### Pro / 무료
-- 무료: 지갑 1개, 승인 스캔 하루 2회, 링크 3회, 이메일 1회. 기기 점검·주소 대조는 무제한.
-- Pro: **월 2,900원 / 연 24,000원(31% 할인, 월 2,000원꼴)** — 승인 스캔·링크·이메일 무제한, 다중 지갑, 실시간 감시 푸시, 접근성 변화 알림.
-- 결제는 `src/lib/pro.ts`의 모의 구현이며, 출시 시 RevenueCat/Play Billing으로 교체합니다(상품 ID `vg.pro.monthly` / `vg.pro.yearly`).
+- 무료: 지갑 1개, 승인 스캔 하루 2회, 링크 3회, 이메일 1회, **양자 내성 점검은 단일 주소 하루 1회**. 기기 점검·주소 대조는 무제한.
+- Pro: **월 2,900원 / 연 24,000원(31% 할인, 월 2,000원꼴) / 평생 49,000원** · 미국 **$4.99/월 · $29.99/년 · $59.99 평생** — 승인·양자 스캔·링크·이메일 무제한, 다중 지갑, 실시간 감시 푸시, 접근성 변화 알림, **ML-KEM-768 암호화 백업 생성/복구**.
+- 결제는 `src/lib/pro.ts`의 모의 구현이며, 출시 시 RevenueCat/Play Billing으로 교체합니다(상품 ID `vg.pro.monthly` / `vg.pro.yearly` / `vg.pro.lifetime`).
 
 ### 양자 내성 스캐너 · ML-KEM-768 백업 (0.2.0)
 - **지갑 탭 → `Quantum`**: 공개 주소만 넣으면 그 주소의 **공개키가 이미 온체인에 드러났는지**를 0~100 Quantum Readiness Score로 보여 주고, 감점 내역(`왜 이 점수인가`)과 대응 가이드(새 주소로 분산, 수신 전용 유지, ML-DSA 지갑 대기, EIP-7702 위임 해제 등)를 함께 표시합니다. 판정 규칙은 `src/lib/quantum-core.ts`(순수 함수) · 조회는 `src/lib/quantum.ts`.
-- **양자내성 백업**: 진단 리포트 + 복구 체크리스트를 **NIST FIPS 203 ML-KEM-768**로 캡슐화하고 HKDF-SHA256으로 만든 AES-256-GCM 키로 본문을 잠급니다(`src/lib/pqc.ts`). 64바이트 시드는 `expo-secure-store`(Android Keystore)에, 암호문은 AsyncStorage에 둡니다(`src/lib/pqc-store.ts`). 화면에는 `Powered by NIST FIPS 203 (ML-KEM-768)` 표기. 암호문은 `VGQ1:` 문자열로 내보내고 다시 붙여넣어 복호화할 수 있습니다.
-- **테스트**: `npm test` (vitest) — 판정 규칙·응답 해석 27건 + ML-KEM 봉인/해제·변조 탐지·규격 크기 17건. `ci.yml`과 `build-apk.yml`이 테스트를 먼저 돌리고, 실패하면 APK를 만들지 않습니다.
+- **양자내성 백업(Pro)**: 진단 리포트 + 복구 체크리스트를 **NIST FIPS 203 ML-KEM-768**로 캡슐화하고 HKDF-SHA256으로 만든 AES-256-GCM 키로 본문을 잠급니다(`src/lib/pqc.ts`). 64바이트 시드는 `expo-secure-store`(Android Keystore)에, 암호문은 AsyncStorage에 둡니다(`src/lib/pqc-store.ts`). 화면에는 `Powered by NIST FIPS 203 (ML-KEM-768)` 표기. 암호문은 `VGQ1:` 문자열로 내보내고 다시 붙여넣어 복호화할 수 있습니다. **만들기·복구는 Pro 기능**이고, 백업 섹션 맨 위에 '이 기기 전용 — 앱 삭제·초기화·기기 변경 시 복구 불가, 원본 시드구문 오프라인 보관' 경고를 상시 띄웁니다.
+- **테스트**: `npm test` (vitest) — 판정 규칙·응답 해석 27건 + ML-KEM 봉인/해제·변조 탐지·규격 크기 17건 + 무료/Pro·기기 전용 경고 문구 7건 = 51건. 푸시마다 `ci.yml`이 `tsc --noEmit`과 웹 번들을 검사합니다.
 
 ---
 
@@ -217,7 +217,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 - 기기 점검은 Android 전용입니다(iOS는 예시 화면).
 - 실시간 감시의 `is_pro`는 아직 앱이 보낸 값을 신뢰합니다. 출시 전 서버 영수증 검증이 필요합니다.
 - 양자 노출 조회는 EVM 전 체인 · BTC · DOGE/LTC/BCH · SOL · TRX · XRP 만 실시간입니다(ADA·XLM·TON·NEAR·APT 등은 화면에 '연결 준비 중'으로 정확히 표시).
-- ML-KEM 백업은 이 기기 키로만 열립니다 — 기기를 초기화하면 저장된 백업도 열 수 없습니다(그래서 '복구 체크리스트'를 백업 안에 넣어 두었습니다).
+- ML-KEM 백업은 이 기기 키로만 열립니다 — 앱을 삭제하거나 기기를 초기화·변경하면 저장된 백업도 열 수 없습니다. 원본 시드구문은 오프라인으로 따로 보관해야 합니다(볼트가드는 시드구문을 보관하지 않습니다).
 - 다음: 접근성 서비스 변화 실시간 감지(WorkManager), NFT 승인(ERC-721/1155), Solana 지원, Revoke 딥링크 정확도 개선.
 
 ---

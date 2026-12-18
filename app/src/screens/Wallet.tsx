@@ -147,7 +147,9 @@ export function WalletScreen({ go, mode: initial }: { go: (r: Route) => void; mo
         ? t('wallet.pillWatch')
         : t('wallet.pillWatchFree')
       : mode === 'quantum'
-        ? t('q.pill')
+        ? pro
+          ? t('q.pillPro')
+          : t('q.pillFree', { n: scansLeft('quantum') })
         : mode === 'compare'
           ? t('wallet.pillCompare')
           : pro

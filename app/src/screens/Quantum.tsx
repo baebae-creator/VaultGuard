@@ -62,7 +62,7 @@ const DEDUCTION_KEY: Record<string, Key> = {
 };
 
 export function QuantumPanel() {
-  const { selected, wallets, lastQuantum, setLastQuantum, logHistory, lang } = useStore();
+  const { selected, wallets, lastQuantum, setLastQuantum, logHistory, lang, pro, consume, refund } = useStore();
   const t = useT();
   const [netId, setNetId] = useState<NetId>((selected?.chainId as NetId) ?? 'eth');
   const [address, setAddress] = useState(selected?.address ?? '');
@@ -83,11 +83,14 @@ export function QuantumPanel() {
 
   const run = useCallback(async () => {
     if (!valid || busy) return;
+    // 무료는 하루 1회(단일 주소)만 — 한도에 걸리면 Pro 안내가 뜨고 점검은 시작하지 않는다.
+    if (consume('quantum') === 'limit') return;
     setBusy(true);
     setErr(null);
     const r = await scanQuantum(netId, address.trim(), lang);
     setBusy(false);
     if (r.error) {
+      refund('quantum');
       setErr(r.error);
       return;
     }
@@ -100,7 +103,7 @@ export function QuantumPanel() {
       level: r.verdict?.level ?? 'warn',
       note: `${net.ticker} · ${shortAddr(r.address, 4)}`,
     });
-  }, [address, busy, lang, logHistory, net.ticker, netId, setLastQuantum, t, valid]);
+  }, [address, busy, consume, lang, logHistory, net.ticker, netId, refund, setLastQuantum, t, valid]);
 
   const verdict = report?.verdict ?? null;
 
@@ -109,6 +112,8 @@ export function QuantumPanel() {
       <View style={{ paddingHorizontal: S.screenX, marginTop: 14 }}>
         <Notice icon="shield" title={t('q.title')} body={t('q.intro')} />
       </View>
+
+      <FreeVsPro pro={pro} />
 
       <Card style={{ marginHorizontal: S.screenX, marginTop: 12 }} pad={15}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
@@ -196,6 +201,29 @@ export function QuantumPanel() {
 
       <BackupSection report={report} />
     </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 무료 / Pro 구분 — 점검은 무료(하루 1회), 백업·다중 지갑·감시는 Pro
+// ---------------------------------------------------------------------------
+function FreeVsPro({ pro }: { pro: boolean }) {
+  const t = useT();
+  return (
+    <Card style={{ marginHorizontal: S.screenX, marginTop: 10 }} pad={14}>
+      <Text style={[T.micro, { color: C.textSub }]}>{t('q.fpTitle')}</Text>
+      <View style={{ marginTop: 10, gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 9 }}>
+          <Pill label={t('q.fpFreeTag')} tone={pro ? 'neutral' : 'green'} size="xs" icon="check" />
+          <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 17, color: C.textSub }}>{t('q.fpFree')}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 9 }}>
+          <Pill label={t('q.fpProTag')} tone={pro ? 'green' : 'amber'} size="xs" icon="crown" />
+          <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 17, color: C.textSub }}>{t('q.fpPro')}</Text>
+        </View>
+      </View>
+      <Text style={{ fontSize: 10.5, lineHeight: 16, color: C.textFaint, marginTop: 10 }}>{t('q.fpNote')}</Text>
+    </Card>
   );
 }
 
@@ -304,7 +332,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 // ---------------------------------------------------------------------------
 function BackupSection({ report }: { report: QuantumReport | null }) {
   const store = useStore();
-  const { lang, device, lastWallet, history } = store;
+  const { lang, device, lastWallet, history, pro, openPro } = store;
   const t = useT();
   const [fp, setFp] = useState<string | null>(null);
   const [backups, setBackups] = useState<StoredBackup[]>([]);
@@ -421,105 +449,155 @@ function BackupSection({ report }: { report: QuantumReport | null }) {
       <View style={{ paddingHorizontal: S.screenX }}>
         <SectionTitle label={t('q.bk.title')} />
       </View>
-      <Card style={{ marginHorizontal: S.screenX }} pad={15}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-          <Pill label={t('q.bk.badge')} tone="green" size="xs" icon="lock" />
-          {fp ? <Pill label={t('q.bk.keyChip', { fp })} tone="outline" size="xs" /> : null}
-        </View>
-        <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 10 }}>{t('q.bk.sub')}</Text>
 
-        <Btn
-          label={busy ? t('q.bk.creating') : t('q.bk.create')}
-          variant="green"
-          icon="lock"
-          onPress={create}
-          disabled={busy}
-          style={{ marginTop: 13 }}
-        />
-
-        {msg ? (
-          <Text style={{ fontSize: 11.5, lineHeight: 17, color: msg.tone === 'red' ? C.redBright : msg.tone === 'amber' ? C.amberBright : C.greenBright, marginTop: 9 }}>
-            {msg.text}
-          </Text>
-        ) : null}
-
-        <Text style={{ fontSize: 10.5, lineHeight: 16, color: C.textFaint, marginTop: 10 }}>{t('q.bk.keyNote')}</Text>
-      </Card>
-
-      <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
-        <Card pad={14}>
-          <Text style={[T.micro, { color: C.textSub }]}>{t('q.bk.list', { n: backups.length })}</Text>
-          {backups.length === 0 ? (
-            <Text style={{ fontSize: 11.5, color: C.textFaint, marginTop: 8, lineHeight: 17 }}>{t('q.bk.none')}</Text>
-          ) : (
-            <View style={{ marginTop: 6 }}>
-              {backups.map((b, i) => (
-                <View key={b.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.border }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon name="lock" size={13} color={C.greenBright} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: C.text }} numberOfLines={1}>
-                        {b.label}
-                      </Text>
-                      <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 2 }} numberOfLines={1}>
-                        {relTime(b.createdAt, lang)} · {t('q.bk.sizeKb', { kb: String(b.kb) })} · {b.fingerprint}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
-                    <MiniPill label={t('q.bk.reveal')} onPress={() => reveal(b)} />
-                    <MiniPill label={t('q.bk.share')} onPress={() => share(b)} />
-                    <MiniPill label={t('q.bk.delete')} onPress={() => remove(b)} tone={C.redBright} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
+      {/* 이 기기 전용 경고 — 백업을 만들기 전에도, 만든 뒤에도 상시 눈에 띄게 둔다. */}
+      <View style={{ paddingHorizontal: S.screenX }}>
+        <Card pad={14} tone="warn">
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+            <Icon name="alert" size={15} color={C.amberBright} strokeWidth={2.2} />
+            <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 18, fontWeight: '800', color: C.amberBright }}>
+              {t('q.bk.warnTitle')}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 11.5, lineHeight: 18, color: C.textSub, marginTop: 7 }}>{t('q.bk.warnBody')}</Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 6,
+              marginTop: 9,
+              paddingTop: 9,
+              borderTopWidth: 1,
+              borderTopColor: C.border,
+            }}
+          >
+            <Icon name="lock" size={11} color={C.textFaint} />
+            <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 16, color: C.textFaint }}>{t('q.bk.readOnly')}</Text>
+          </View>
         </Card>
       </View>
 
-      {opened ? (
-        <View style={{ paddingHorizontal: S.screenX, marginTop: 10 }}>
-          <Card pad={14}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-              <Icon name="unlock" size={13} color={C.greenBright} />
-              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: C.text }} numberOfLines={1}>
-                {opened.title}
-              </Text>
-              <Pressable onPress={() => setOpened(null)} hitSlop={8} focusable={false} accessibilityLabel={t('common.close')}>
-                <Icon name="close" size={14} color={C.textFaint} />
-              </Pressable>
+      {pro ? (
+        <>
+          <Card style={{ marginHorizontal: S.screenX, marginTop: 10 }} pad={15}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+              <Pill label={t('q.bk.badge')} tone="green" size="xs" icon="lock" />
+              {fp ? <Pill label={t('q.bk.keyChip', { fp })} tone="outline" size="xs" /> : null}
             </View>
-            {summary ? (
-              <View style={{ marginTop: 8, gap: 6 }}>
-                <Text style={{ fontSize: 11, color: C.textSub }}>{summary.scores}</Text>
-                {summary.checklist.map((c, i) => (
-                  <View key={i} style={{ flexDirection: 'row', gap: 7 }}>
-                    <Icon name="check" size={11} color={C.greenBright} strokeWidth={2.6} />
-                    <Text style={{ flex: 1, fontSize: 11, lineHeight: 16, color: C.textSub }}>{c}</Text>
-                  </View>
-                ))}
-              </View>
+            <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 10 }}>{t('q.bk.sub')}</Text>
+
+            <Btn
+              label={busy ? t('q.bk.creating') : t('q.bk.create')}
+              variant="green"
+              icon="lock"
+              onPress={create}
+              disabled={busy}
+              style={{ marginTop: 13 }}
+            />
+
+            {msg ? (
+              <Text style={{ fontSize: 11.5, lineHeight: 17, color: msg.tone === 'red' ? C.redBright : msg.tone === 'amber' ? C.amberBright : C.greenBright, marginTop: 9 }}>
+                {msg.text}
+              </Text>
             ) : null}
-            <View style={{ backgroundColor: C.bgDeep, borderRadius: 8, padding: 9, marginTop: 9, borderWidth: 1, borderColor: C.border }}>
-              <Text selectable style={{ fontFamily: 'monospace', fontSize: 9.5, lineHeight: 14, color: C.textFaint }} numberOfLines={12}>
-                {opened.text}
-              </Text>
+            {msg?.tone === 'green' ? (
+              <Text style={{ fontSize: 10.5, lineHeight: 16, color: C.amberBright, marginTop: 6 }}>{t('q.bk.createdWarn')}</Text>
+            ) : null}
+
+            <Text style={{ fontSize: 10.5, lineHeight: 16, color: C.textFaint, marginTop: 10 }}>{t('q.bk.keyNote')}</Text>
+          </Card>
+
+          <View style={{ paddingHorizontal: S.screenX, marginTop: 12 }}>
+            <Card pad={14}>
+              <Text style={[T.micro, { color: C.textSub }]}>{t('q.bk.list', { n: backups.length })}</Text>
+              {backups.length === 0 ? (
+                <Text style={{ fontSize: 11.5, color: C.textFaint, marginTop: 8, lineHeight: 17 }}>{t('q.bk.none')}</Text>
+              ) : (
+                <View style={{ marginTop: 6 }}>
+                  {backups.map((b, i) => (
+                    <View key={b.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.border }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Icon name="lock" size={13} color={C.greenBright} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: C.text }} numberOfLines={1}>
+                            {b.label}
+                          </Text>
+                          <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 2 }} numberOfLines={1}>
+                            {relTime(b.createdAt, lang)} · {t('q.bk.sizeKb', { kb: String(b.kb) })} · {b.fingerprint}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
+                        <MiniPill label={t('q.bk.reveal')} onPress={() => reveal(b)} />
+                        <MiniPill label={t('q.bk.share')} onPress={() => share(b)} />
+                        <MiniPill label={t('q.bk.delete')} onPress={() => remove(b)} tone={C.redBright} />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </Card>
+          </View>
+
+          {opened ? (
+            <View style={{ paddingHorizontal: S.screenX, marginTop: 10 }}>
+              <Card pad={14}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  <Icon name="unlock" size={13} color={C.greenBright} />
+                  <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: C.text }} numberOfLines={1}>
+                    {opened.title}
+                  </Text>
+                  <Pressable onPress={() => setOpened(null)} hitSlop={8} focusable={false} accessibilityLabel={t('common.close')}>
+                    <Icon name="close" size={14} color={C.textFaint} />
+                  </Pressable>
+                </View>
+                {summary ? (
+                  <View style={{ marginTop: 8, gap: 6 }}>
+                    <Text style={{ fontSize: 11, color: C.textSub }}>{summary.scores}</Text>
+                    {summary.checklist.map((c, i) => (
+                      <View key={i} style={{ flexDirection: 'row', gap: 7 }}>
+                        <Icon name="check" size={11} color={C.greenBright} strokeWidth={2.6} />
+                        <Text style={{ flex: 1, fontSize: 11, lineHeight: 16, color: C.textSub }}>{c}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                <View style={{ backgroundColor: C.bgDeep, borderRadius: 8, padding: 9, marginTop: 9, borderWidth: 1, borderColor: C.border }}>
+                  <Text selectable style={{ fontFamily: 'monospace', fontSize: 9.5, lineHeight: 14, color: C.textFaint }} numberOfLines={12}>
+                    {opened.text}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 7 }}>{t('q.bk.exportNote')}</Text>
+              </Card>
             </View>
-            <Text style={{ fontSize: 10, color: C.textFaint, marginTop: 7 }}>{t('q.bk.exportNote')}</Text>
+          ) : null}
+
+          <View style={{ paddingHorizontal: S.screenX, marginTop: 10 }}>
+            <Card pad={14}>
+              <Text style={[T.micro, { color: C.textSub }]}>{t('q.bk.import')}</Text>
+              <View style={{ marginTop: 8 }}>
+                <TextField value={paste} onChangeText={setPaste} placeholder={t('q.bk.importPh')} icon="key" autoCapitalize="none" mono />
+              </View>
+              <Btn label={t('q.bk.importBtn')} variant="outline" icon="unlock" onPress={restorePasted} disabled={!paste.trim()} style={{ marginTop: 10 }} />
+            </Card>
+          </View>
+        </>
+      ) : (
+        <View style={{ paddingHorizontal: S.screenX, marginTop: 10 }}>
+          <Card pad={15}>
+            <Pill label={t('q.bk.proTag')} tone="green" size="xs" icon="crown" />
+            <Text style={[T.h3, { marginTop: 10 }]}>{t('q.bk.proTitle')}</Text>
+            <Text style={{ fontSize: 11.5, lineHeight: 17, color: C.textSub, marginTop: 7 }}>{t('q.bk.proBody')}</Text>
+            <Btn
+              label={t('q.bk.proCta')}
+              variant="green"
+              icon="crown"
+              onPress={() => openPro('pqc')}
+              style={{ marginTop: 12 }}
+            />
           </Card>
         </View>
-      ) : null}
-
-      <View style={{ paddingHorizontal: S.screenX, marginTop: 10 }}>
-        <Card pad={14}>
-          <Text style={[T.micro, { color: C.textSub }]}>{t('q.bk.import')}</Text>
-          <View style={{ marginTop: 8 }}>
-            <TextField value={paste} onChangeText={setPaste} placeholder={t('q.bk.importPh')} icon="key" autoCapitalize="none" mono />
-          </View>
-          <Btn label={t('q.bk.importBtn')} variant="outline" icon="unlock" onPress={restorePasted} disabled={!paste.trim()} style={{ marginTop: 10 }} />
-        </Card>
-      </View>
+      )}
       <View style={{ height: 20 }} />
     </>
   );

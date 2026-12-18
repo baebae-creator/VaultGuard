@@ -16,7 +16,8 @@ import {
 import type { RiskLevel } from './theme';
 
 export const FREE_WALLETS = 1;
-export const FREE_SCANS: Record<ScanKind, number> = { wallet: 2, link: 3, email: 1 };
+/** 무료 하루 횟수. 양자 점검은 '단일 주소 1회'만 무료이고, 여러 주소·반복 점검은 Pro 다. */
+export const FREE_SCANS: Record<ScanKind, number> = { wallet: 2, link: 3, email: 1, quantum: 1 };
 
 /** 무료 체험 기간. 가격은 언어권별로 다르다(미국 달러 / 원화). */
 export const TRIAL_DAYS = 7;
@@ -25,12 +26,12 @@ const DAY_MS = 86400000;
 export type PlanId = 'monthly' | 'yearly' | 'lifetime';
 
 export const PLANS: Record<PlanId, { id: string; usd: number; krw: number }> = {
-  monthly: { id: 'vg.pro.monthly', usd: 4.99, krw: 6900 },
-  yearly: { id: 'vg.pro.yearly', usd: 29.99, krw: 39000 },
-  lifetime: { id: 'vg.pro.lifetime', usd: 59.99, krw: 79000 },
+  monthly: { id: 'vg.pro.monthly', usd: 4.99, krw: 2900 },
+  yearly: { id: 'vg.pro.yearly', usd: 29.99, krw: 24000 },
+  lifetime: { id: 'vg.pro.lifetime', usd: 59.99, krw: 49000 },
 };
 
-/** '$4.99' / '₩6,900' */
+/** '$4.99' / '₩2,900' */
 export const planPrice = (lang: Lang, plan: PlanId): string =>
   lang === 'ko' ? `₩${PLANS[plan].krw.toLocaleString('en-US')}` : `$${PLANS[plan].usd.toFixed(2)}`;
 
@@ -44,8 +45,8 @@ export const planPerMonth = (lang: Lang, plan: PlanId): string =>
 export const yearlySavePct = (lang: Lang): number =>
   Math.round((1 - PLANS.yearly[lang === 'ko' ? 'krw' : 'usd'] / (PLANS.monthly[lang === 'ko' ? 'krw' : 'usd'] * 12)) * 100);
 
-export type ScanKind = 'wallet' | 'link' | 'email';
-export type ProReason = 'wallet' | 'quota' | 'watch' | 'alerts' | 'general';
+export type ScanKind = 'wallet' | 'link' | 'email' | 'quantum';
+export type ProReason = 'wallet' | 'quota' | 'watch' | 'alerts' | 'pqc' | 'general';
 
 export interface SavedWallet {
   address: string;
@@ -70,7 +71,13 @@ interface Quota {
   wallet: number;
   link: number;
   email: number;
+  /** 양자 내성 점검 횟수 — 무료는 하루 1회. */
+  quantum: number;
 }
+
+const emptyQuota = (date = ''): Quota => ({ date, wallet: 0, link: 0, email: 0, quantum: 0 });
+/** 예전 저장값에는 quantum 칸이 없다 — 읽을 때 0으로 채운다. */
+const normalizeQuota = (q?: Partial<Quota> | null): Quota => ({ ...emptyQuota(q?.date ?? ''), ...(q ?? {}) });
 
 interface Persisted {
   pro: boolean;
@@ -108,7 +115,7 @@ const DEFAULT: Persisted = {
   lastWallet: null,
   lastQuantum: null,
   history: [],
-  quota: { date: '', wallet: 0, link: 0, email: 0 },
+  quota: emptyQuota(),
   email: '',
   twofa: {},
   alerts: { accessibility: true, approval: true, phishing: true },
@@ -209,6 +216,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...p,
             wallets,
             selected,
+            quota: normalizeQuota(p.quota),
             alerts: { ...DEFAULT.alerts, ...(p.alerts ?? {}) },
             watch: { ...DEFAULT.watch, ...(p.watch ?? {}) },
           });
@@ -351,15 +359,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const consume = useCallback(
     (k: ScanKind): 'ok' | 'limit' => {
       const d = today();
-      const used = state.quota.date === d ? state.quota[k] : 0;
+      const used = state.quota.date === d ? (state.quota[k] ?? 0) : 0;
       if (!proActive && used >= FREE_SCANS[k]) {
         setProModal('quota');
         return 'limit';
       }
       setState((s) => {
         const day = today();
-        const q = s.quota.date === day ? s.quota : { date: day, wallet: 0, link: 0, email: 0 };
-        return { ...s, quota: { ...q, [k]: q[k] + 1 } };
+        const q = s.quota.date === day ? s.quota : emptyQuota(day);
+        return { ...s, quota: { ...q, [k]: (q[k] ?? 0) + 1 } };
       });
       return 'ok';
     },
@@ -368,8 +376,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const refund = useCallback((k: ScanKind) => {
     setState((s) => {
-      if (s.quota.date !== today() || s.quota[k] <= 0) return s;
-      return { ...s, quota: { ...s.quota, [k]: s.quota[k] - 1 } };
+      if (s.quota.date !== today() || (s.quota[k] ?? 0) <= 0) return s;
+      return { ...s, quota: { ...s.quota, [k]: (s.quota[k] ?? 0) - 1 } };
     });
   }, []);
 
@@ -401,7 +409,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<Store>(() => {
     const d = today();
-    const quota = state.quota.date === d ? state.quota : { date: d, wallet: 0, link: 0, email: 0 };
+    const quota = state.quota.date === d ? state.quota : emptyQuota(d);
     return {
       ...state,
       lang,
@@ -413,7 +421,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       pushState,
       pushLabel: pushStateLabel(pushState, lang),
       walletLimit: FREE_WALLETS,
-      scansLeft: (k: ScanKind) => (proActive ? Infinity : Math.max(0, FREE_SCANS[k] - quota[k])),
+      scansLeft: (k: ScanKind) => (proActive ? Infinity : Math.max(0, FREE_SCANS[k] - (quota[k] ?? 0))),
       setLang,
       finishOnboarding,
       startTrial,

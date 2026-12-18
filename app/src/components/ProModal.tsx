@@ -14,6 +14,7 @@ const HEAD: Record<string, { kicker: Key; title: Key; body: Key }> = {
   quota: { kicker: 'pro.kicker.quota', title: 'pro.title.quota', body: 'pro.body.quota' },
   watch: { kicker: 'pro.kicker.watch', title: 'pro.title.watch', body: 'pro.body.watch' },
   alerts: { kicker: 'pro.kicker.alerts', title: 'pro.title.alerts', body: 'pro.body.alerts' },
+  pqc: { kicker: 'pro.kicker.pqc', title: 'pro.title.pqc', body: 'pro.body.pqc' },
   general: { kicker: 'pro.kicker.general', title: 'pro.title.general', body: 'pro.body.general' },
 };
 
